@@ -52,9 +52,9 @@ Callers do not compile this repository. The bootstrap downloads a checksum-verif
 
 ## Keep scheduled workflows active
 
-The reusable workflow defaults to `keep-alive: true`. The first eligible run creates `.github/lazycat-keep-alive.txt` on the caller's default branch with the UTC time, run ID and attempt. Later runs skip the commit until the recorded time is at least 60 days old. Missing, invalid or future timestamps are refreshed immediately.
+The reusable workflow defaults to `keep-alive: true`. The first eligible run creates `.github/lazycat-keep-alive.txt` on the caller's default branch with the UTC time, run ID and attempt. Later runs skip the commit until the recorded time is at least 45 days old. Missing, invalid or future timestamps are refreshed immediately.
 
-Set `keep-alive-interval-days` under the calling job's `with:` (non-negative integer, default 60; 0 commits on every eligible run). For daily or weekly schedules, consider `keep-alive-interval-days: 45`: [GitHub may disable public repository schedules after 60 inactive days](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), before the next run can refresh the file.
+Set `keep-alive-interval-days` under the calling job's `with:` (non-negative integer, default 45; 0 commits on every eligible run). The default leaves a 15-day margin because [GitHub may disable public repository schedules after 60 inactive days](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), before the next run can refresh the file.
 
 The activity step runs at the end of scheduled runs, default-branch pushes and manual runs, tag pushes, and Release runs. PRs, dry runs, and cancelled runs skip it. The caller's `GITHUB_TOKEN` needs `contents: write` and must be allowed to commit to the default branch. Permission or branch-rule failures produce a warning. The token's commit does not trigger push workflows.
 

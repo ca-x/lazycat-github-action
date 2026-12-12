@@ -41,7 +41,7 @@ on:
       keep-alive-interval-days:
         description: Minimum days between activity commits (0 records every eligible run).
         type: number
-        default: 60
+        default: 45
       changelog:
         description: Source release notes; overrides templates and GitHub lookup. Stores convert to plain text by default.
         type: string

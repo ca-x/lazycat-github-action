@@ -71,7 +71,7 @@ Future version-bearing releases use `versioned-release-asset: true`. The verifie
 
 ## Keep scheduled workflows active
 
-The reusable workflow defaults to `keep-alive: true`. It creates `.github/lazycat-keep-alive.txt` on the caller's default branch, then refreshes it after 60 days. Recommend `with.keep-alive-interval-days: 45` for scheduled callers to leave margin before GitHub's inactivity cutoff. Use 0 for every eligible run or `keep-alive: false` to opt out. Keep `contents: write`. Standalone composite jobs own their commits. Re-enable inactive schedules when asked. See [the workflow reference](references/workflows.md#keep-scheduled-workflows-active).
+The reusable workflow defaults to `keep-alive: true`. It creates `.github/lazycat-keep-alive.txt` on the caller's default branch, then refreshes it after 45 days by default. Override with `with.keep-alive-interval-days` if needed. Use 0 for every eligible run or `keep-alive: false` to opt out. Keep `contents: write`. Standalone composite jobs own their commits. Re-enable inactive schedules when asked. See [the workflow reference](references/workflows.md#keep-scheduled-workflows-active).
 
 ## GitHub Release cleanup
 

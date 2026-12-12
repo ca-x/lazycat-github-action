@@ -52,9 +52,9 @@ Gitea Actions 和 Forgejo Actions 用户应通过完整 URL 直接调用 composi
 
 ## 防止定时任务因仓库不活跃被停用
 
-Reusable workflow 默认开启 `keep-alive: true`。首次符合条件的运行会在调用仓库默认分支创建 `.github/lazycat-keep-alive.txt`，记录 UTC 时间、运行 ID 和重试序号。此后距离上次记录满 60 天才再次提交。时间戳缺失、无效或晚于当前时间时会立即重写。
+Reusable workflow 默认开启 `keep-alive: true`。首次符合条件的运行会在调用仓库默认分支创建 `.github/lazycat-keep-alive.txt`，记录 UTC 时间、运行 ID 和重试序号。此后距离上次记录满 45 天才再次提交。时间戳缺失、无效或晚于当前时间时会立即重写。
 
-在调用 job 的 `with:` 中设置 `keep-alive-interval-days`（非负整数，默认 60；0 表示每次符合条件都提交）。[GitHub 可能在公开仓库连续 60 天无活动后停用定时任务](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，届时可能来不及更新。每天或每周运行的仓库建议设置 `keep-alive-interval-days: 45`，预留调度时间。
+在调用 job 的 `with:` 中设置 `keep-alive-interval-days`（非负整数，默认 45；0 表示每次符合条件都提交）。[GitHub 可能在公开仓库连续 60 天无活动后停用定时任务](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)，默认间隔预留了 15 天的调度时间。
 
 该步骤在定时运行、默认分支 push 或手动运行、tag push 和 Release 运行末尾执行。PR、dry-run 和取消的运行会跳过。调用仓库的 `GITHUB_TOKEN` 需要 `contents: write`，且默认分支规则须允许它提交。权限或分支规则阻止写入时会记录警告。该 token 创建的提交不会触发 push workflow。
 

@@ -23,7 +23,7 @@ func TestRepositoryActivityStep(t *testing.T) {
 const scenario = process.argv[1];
 const now = Date.now();
 Date.now = () => now;
-process.env.KEEP_ALIVE_INTERVAL_DAYS = ({custom: '30', always: '0'})[scenario] ?? '60';
+process.env.KEEP_ALIVE_INTERVAL_DAYS = ({custom: '30', always: '0'})[scenario] ?? '45';
 const repository = {owner: 'caller', repo: 'source'};
 const context = {
   repo: repository, runId: 123,
@@ -45,7 +45,7 @@ const github = {rest: {repos: {
     assert.deepEqual(options, {...file, ref: 'trunk'});
     if (scenario === 'first run') throw failure(404);
     const days = scenario === 'race' && calls.length ? 0 :
-      ({recent: 59, custom: 30, always: 0})[scenario] ?? 60;
+      ({recent: 44, custom: 30, always: 0})[scenario] ?? 45;
     const timestamp = new Date(now - days * 86400000).toISOString();
     const content = Buffer.from(scenario === 'invalid' ? 'broken' : 'Updated: ' + timestamp + '\nRun: 1\n').toString('base64');
     return {data: {type: 'file', content, sha: calls.length ? 'current' : 'initial'}};
