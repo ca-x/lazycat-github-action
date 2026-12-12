@@ -70,6 +70,10 @@ func TestReusableWorkflowContractAndActionRefs(t *testing.T) {
 	}
 	inputs, _ := call["inputs"].(map[string]any)
 	keepAlive, _ := inputs["keep-alive"].(map[string]any)
+	interval, _ := inputs["keep-alive-interval-days"].(map[string]any)
+	if interval["type"] != "number" || interval["default"] != 60 {
+		t.Fatalf("unexpected activity interval: %#v", interval)
+	}
 	if keepAlive["type"] != "boolean" || keepAlive["default"] != true {
 		t.Fatalf("keep-alive must be a boolean input enabled by default: %#v", keepAlive)
 	}
@@ -423,8 +427,8 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if strings.Contains(string(data), "vars.") {
 		t.Fatal("composite action metadata must not reference the unsupported vars context")
 	}
-	if got := actionBootstrapVersion(t); got != "v1.3.10" {
-		t.Fatalf("action.yml bootstrap version=%q, want v1.3.10", got)
+	if got := actionBootstrapVersion(t); got != "v1.3.11" {
+		t.Fatalf("action.yml bootstrap version=%q, want v1.3.11", got)
 	}
 }
 

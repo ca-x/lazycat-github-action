@@ -38,6 +38,10 @@ on:
         type: boolean
         required: false
         default: true
+      keep-alive-interval-days:
+        description: Minimum days between activity commits (0 records every eligible run).
+        type: number
+        default: 60
       changelog:
         description: Source release notes; overrides templates and GitHub lookup. Stores convert to plain text by default.
         type: string
@@ -1115,11 +1119,18 @@ jobs:
         if: ${{ !cancelled() && inputs.keep-alive && !inputs.dry-run && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event_name == 'release') }}
         continue-on-error: true
         uses: actions/github-script@v9
+        env:
+          KEEP_ALIVE_INTERVAL_DAYS: ${{ inputs.keep-alive-interval-days }}
         with:
           github-token: ${{ github.token }}
           script: |
             const repository = context.repo;
             const path = '.github/lazycat-keep-alive.txt';
+            const days = Number(process.env.KEEP_ALIVE_INTERVAL_DAYS);
+            if (!Number.isSafeInteger(days) || days < 0) {
+              core.warning('keep-alive-interval-days must be a non-negative integer. Skipping activity commit.');
+              return;
+            }
             try {
               const {data: {default_branch: branch}} = await github.rest.repos.get(repository);
               const tagOrRelease = context.eventName === 'release' ||
@@ -1138,6 +1149,10 @@ jobs:
                     core.warning(`Cannot record repository activity: ${path} is not a regular file.`);
                     return;
                   }
+                  const record = Buffer.from(data.content, 'base64').toString();
+                  const updated = Date.parse(record.match(/^Updated: (\S+)/)?.[1]);
+                  const age = Date.now() - updated;
+                  if (age >= 0 && age < days * 86400000) return;
                   sha = data.sha;
                 } catch (error) {
                   if (error.status !== 404) throw error;

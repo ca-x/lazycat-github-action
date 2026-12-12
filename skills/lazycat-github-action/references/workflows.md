@@ -2,7 +2,9 @@
 
 ## Keep scheduled workflows active
 
-For public repositories, GitHub automatically disables scheduled workflows after 60 days without repository activity. The reusable workflow creates or updates `.github/lazycat-keep-alive.txt` on the caller's default branch near the end of each scheduled run, default-branch push or manual run, tag push, and Release run. It records the UTC time, run ID, and attempt even when application work fails or produces no changes. PRs, dry runs, and cancelled runs skip the step.
+GitHub may disable public repository schedules after 60 days of inactivity. Scheduled runs, default-branch pushes and manual runs on that branch, tag pushes and Releases check `.github/lazycat-keep-alive.txt` on the caller's default branch even if application work fails or produces no changes. PRs, dry runs and cancelled runs skip this check.
+
+The first run writes UTC time, run ID and attempt. Later runs refresh only when the recorded timestamp is missing, invalid, in the future or at least `keep-alive-interval-days` old (default 60, non-negative integer; 0 restores per-run commits). Allow for schedule delays: for daily or weekly schedules use `with.keep-alive-interval-days: 45` to stay below GitHub's cutoff.
 
 Grant the reusable job `permissions.contents: write`. The activity commit uses the caller's `GITHUB_TOKEN` and stays in the caller repository during cross-repository publication. A rejected commit produces a warning. This commit does not trigger push workflows. Set this input under the reusable job to opt out:
 

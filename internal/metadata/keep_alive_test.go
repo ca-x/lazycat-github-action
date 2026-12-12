@@ -21,6 +21,9 @@ func TestRepositoryActivityStep(t *testing.T) {
 
 	wrapper := `const assert = require('node:assert/strict');
 const scenario = process.argv[1];
+const now = Date.now();
+Date.now = () => now;
+process.env.KEEP_ALIVE_INTERVAL_DAYS = ({custom: '30', always: '0'})[scenario] ?? '60';
 const repository = {owner: 'caller', repo: 'source'};
 const context = {
   repo: repository, runId: 123,
@@ -41,18 +44,22 @@ const github = {rest: {repos: {
   getContent: async options => {
     assert.deepEqual(options, {...file, ref: 'trunk'});
     if (scenario === 'first run') throw failure(404);
-    return {data: {type: 'file', sha: calls.length ? 'current' : 'initial'}};
+    const days = scenario === 'race' && calls.length ? 0 :
+      ({recent: 59, custom: 30, always: 0})[scenario] ?? 60;
+    const timestamp = new Date(now - days * 86400000).toISOString();
+    const content = Buffer.from(scenario === 'invalid' ? 'broken' : 'Updated: ' + timestamp + '\nRun: 1\n').toString('base64');
+    return {data: {type: 'file', content, sha: calls.length ? 'current' : 'initial'}};
   },
   createOrUpdateFileContents: async options => {
     calls.push(options);
-    if (scenario === 'conflict' && calls.length === 1) throw failure(409);
+    if (['conflict', 'race'].includes(scenario) && calls.length === 1) throw failure(409);
     if (scenario === 'no permission') throw failure(403);
   }
 }}};
 const execute = async () => {` + with["script"].(string) + `};
 (async () => {
   await execute();
-  const expected = scenario === 'other branch' ? [] :
+  const expected = ['other branch', 'recent'].includes(scenario) ? [] :
     scenario === 'first run' ? [undefined] :
     scenario === 'conflict' ? ['initial', 'current'] : ['initial'];
   assert.deepEqual(calls.map(call => call.sha), expected);
@@ -67,7 +74,7 @@ const execute = async () => {` + with["script"].(string) + `};
     assert.doesNotMatch(warnings[0], /private response/);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });`
-	for _, scenario := range []string{"first run", "existing file", "conflict", "no permission", "tag", "other branch"} {
+	for _, scenario := range []string{"first run", "existing file", "recent", "custom", "always", "invalid", "race", "conflict", "no permission", "tag", "other branch"} {
 		t.Run(scenario, func(t *testing.T) {
 			command := exec.CommandContext(t.Context(), "node", "-e", wrapper, scenario)
 			command.Env = append(command.Environ(), "GITHUB_RUN_ATTEMPT=2")
