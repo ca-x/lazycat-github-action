@@ -2,6 +2,12 @@
   "version": 1,
   "cases": [
     {
+      "id": "cnb-multiple-images",
+      "prompt": "把 web 和 api 两个镜像复制到同一个 CNB 仓库 team/app，两个镜像共用版本标签，只发布私有商店。",
+      "mustInclude": ["mode: cnb", "cnb_image", "CNB_TOKEN", "CNB_REPO_SLUG_LOWERCASE", "team/app"],
+      "mustNotInclude": ["mode: mirror", "mode: lazycat"]
+    },
+    {
       "id": "large-upstream-automatic-discovery",
       "prompt": "GHCR 的 Magpie 上游返回 10277 个 tag，超出默认 10000；另有 Docker Hub 仓库超过五万个合法版本。不要让我反复调数量，也不能漏掉最后一页的最新版。请修正调用配置并解释支持边界。",
       "mustInclude": ["max_tags", "max_matching_tags", "0", "32 MiB", "SemVer", "last_updated", "分页"],

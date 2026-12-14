@@ -138,8 +138,11 @@ Delivery policy:
 | Mode | Result | Local Docker | Official store |
 |---|---|---:|---:|
 | `lazycat` | Remote copy to `registry.lazycat.cloud` | Not required | Allowed |
+| `cnb` | Copy the selected platform to a CNB artifact and pin its digest | Not required | Forbidden |
 | `direct` | Manifest uses upstream reference | Not required | Forbidden |
 | `mirror` | Manifest uses a default, configured, or historical accelerator template | Not required | Forbidden |
+
+For `delivery.mode: cnb`, keep the upstream `source` explicit. Confirm the destination CNB repository and runtime pull access. Set `CNB_REPO_SLUG_LOWERCASE` and map `CNB_TOKEN` only for CNB copies. Give each image a distinct lowercase `delivery.cnb_image` when sharing a repository. One image may omit it to use the repository path. See [configuration](references/configuration.md#cnb-registry-copy) and [workflow wiring](references/workflows.md#cnb-delivery).
 
 Set `require_digest_match: true` for mirrors when the accelerator must contain exactly the source image for `project.target_arch`.
 
@@ -332,7 +335,7 @@ Private publishing requires:
 
 When `APP_ID` is absent, preserve a confirmed `stores.private.name`: publishing searches by exact package ID first and then calls authenticated `GET /api/v1/apps/by-name?name=...`. The resolver must return the unique exact-name app for which the Token can upload versions. A 404 permits app creation; ambiguity, authorization failure, an inexact name, or `canUploadVersion: false` must STOP. A name-resolved historical app may have a different package ID; use its numeric ID only for `POST /api/v1/apps/{id}/versions`.
 
-Private stores support `lazycat`, `direct`, `mirror`, static Web, and Exec applications. Never enable the official store merely to get stricter lint for a direct/mirror application; that configuration is intentionally invalid.
+Private stores support `lazycat`, `direct`, `mirror`, `cnb`, static Web, and Exec applications. Never enable the official store merely to get stricter lint for a direct/mirror/cnb application; that configuration is intentionally invalid.
 
 Both skip options default to false. When enabled, exact equality returns `published: false`, `skipped: true`, and `skipReason: version-already-online`. If both values are valid SemVer, an online version greater than the candidate also skips with `skipReason: online-version-newer` while `update.allow_downgrade: false`; explicit rollback authorization through `allow_downgrade: true` continues publishing. A non-SemVer value disables ordering and keeps exact-equality-only behavior. Apply this independently per store before resolving write credentials. Anonymous lookups make up to three attempts with exponential backoff for status-less connection failures, HTTP 429, and HTTP 5xx. Not-found continues publishing; other errors or retry exhaustion stop. `dry-run` never queries stores. Group codes are secrets: do not put them in Action YAML, ordinary inputs, generated outputs, summaries, or examples with real values.
 
@@ -366,7 +369,7 @@ Before finishing:
 
 1. Confirm every image target exists exactly once in the Manifest.
 2. Confirm `update.version_source.image` names a configured image when type is `image`.
-3. Confirm official store plus direct/mirror is absent.
+3. Confirm official store plus direct/mirror/cnb is absent.
 4. Confirm source-build scripts output the configured `project.target_arch`.
 5. Confirm workflow toolchains and configured toolchains match.
 6. Confirm permissions include `contents: write` and `pull-requests: write` for the reusable workflow.
@@ -393,7 +396,7 @@ Before finishing:
 | Tracked-LPK inventory fails | Re-run `git ls-files '*.lpk'` and byte accounting | STOP; do not delete from an incomplete inventory |
 | Post-delete count mismatches | Compare against the approved inventory | STOP and report the remaining tracked files |
 | Versioned asset identity differs | Recompute name, URL, and SHA from verified LPK | STOP before either store submission |
-| Official publish rejects registry | Use `delivery.mode: lazycat` for every managed runtime image | STOP if any managed runtime remains direct/mirror |
+| Official publish rejects registry | Use `delivery.mode: lazycat` for every managed runtime image | STOP if any managed runtime remains direct/mirror/cnb |
 | `store.official.upload` fails | Confirm the exact verified local LPK path, package/version/SHA256, official lint, and multipart file upload | STOP; never replace the file with a Release URL |
 | `store.official.review` fails | Treat the LPK upload as completed; inspect the safe HTTP status and bounded JSON `message` plus application/version review eligibility | A 400 is not retryable; in dual-store automation preserve the private result and warn, while official-only remains fatal |
 | Runner produced the wrong target architecture | Honor `LAZYCAT_TARGET_ARCH` and `LAZYCAT_TARGET_PLATFORM` | STOP until the build proves the configured `project.target_arch` output |

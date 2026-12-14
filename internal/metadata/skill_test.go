@@ -317,8 +317,8 @@ func TestRepositorySkillContractAndEvals(t *testing.T) {
 	if err := json.Unmarshal(prompts, &promptCases); err != nil {
 		t.Fatal(err)
 	}
-	if len(promptCases) != 28 {
-		t.Fatalf("test-prompts.json cases=%d, want 28", len(promptCases))
+	if len(promptCases) != 29 {
+		t.Fatalf("test-prompts.json cases=%d, want 29", len(promptCases))
 	}
 	promptIDs := make(map[string]string, len(promptCases))
 	for _, prompt := range promptCases {
@@ -331,6 +331,7 @@ func TestRepositorySkillContractAndEvals(t *testing.T) {
 		promptIDs[prompt.ID] = prompt.Expected
 	}
 	for id, required := range map[string][]string{
+		"cnb-multiple-images":                   {"mode: cnb", "cnb_image", "CNB_TOKEN", "CNB_REPO_SLUG_LOWERCASE"},
 		"large-upstream-automatic-discovery":    {"max_tags", "max_matching_tags", "32 MiB", "SemVer", "last_updated", "平台回退", "部分结果"},
 		"release-cleanup-default-and-opt-out":   {"release.cleanup", "enabled: true", "keep_latest: 1000", "enabled: false", "release-repository", "Git tag", "草稿", "不干预"},
 		"historical-lpk-migration":              {"git ls-files '*.lpk'", "总字节", "yes/no", "拒绝", "versioned-release-asset: true", "<package-id>-v<version>.lpk"},

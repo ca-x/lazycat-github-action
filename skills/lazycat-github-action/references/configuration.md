@@ -366,3 +366,25 @@ Every Manifest `embed:<alias>` must have a matching local entry. Images are expo
 `update.sync_homepage` is an optional boolean, enabled by default. A successful `check`/`build` fills the current GitHub.com repository's empty Website from the valid HTTP(S) `package.yml.homepage`, without replacing an existing value or modifying the upstream repository. Set `sync_homepage: false` to opt out. This does not change package files or their `changed` result. Local/non-GitHub runs, GitHub Enterprise hosts, dry runs, PR events, failures, official-review pauses, and direct publication of an existing LPK skip it. API/permission failures warn and continue, with a combined 10-second timeout. The environment's `GITHUB_REPOSITORY` identifies the target.
 
 Optional `GH_REPO_TOKEN` takes precedence over `GITHUB_TOKEN` and requires repository Administration: write permission for fine-grained PATs. Ordinary workflow tokens usually cannot update repository settings. The credential is excluded from buildscript and Docker environments.
+
+### CNB Registry copy
+
+```yaml
+images:
+  - id: web
+    source: ghcr.io/example/web
+    target: service
+    service: web
+    delivery: {mode: cnb, cnb_image: web}
+  - id: api
+    source: ghcr.io/example/api
+    target: service
+    service: api
+    delivery: {mode: cnb, cnb_image: api}
+```
+
+Set GitHub Variable `CNB_REPO_SLUG_LOWERCASE` to an existing CNB repository such as `team/app`. Pass a CNB access token with artifact push and pull permissions as Secret `CNB_TOKEN`. The reusable workflow reads the variable and accepts the secret via `secrets`. For the composite Action pass both through `env`. Optional `CNB_DOCKER_REGISTRY` defaults to `docker.cnb.cool`. Inputs `cnb-repo-slug` and `cnb-docker-registry` override the corresponding variables. Use only a trusted registry host because it receives the token.
+
+Following [CNB artifact path rules](https://docs.cnb.cool/en/artifact/docker.html#push-in-cloud-native-build), these images use independent paths `docker.cnb.cool/team/app/web` and `docker.cnb.cool/team/app/api` and can share tags. Omit `cnb_image` on one image to use `docker.cnb.cool/team/app` directly. Each name must be unique within the configuration.
+
+The runner copies the selected platform image by digest through the Registry API, verifies the pushed tag and writes `path:tag@sha256:…` to the Manifest. No Docker daemon is needed. Dry runs and unchanged references skip the push. Ensure runtime clients can pull the image. The official store requires `lazycat`.

@@ -53,6 +53,7 @@ type Result struct {
 }
 
 type Resolver struct {
+	CNB       CNB
 	Copier    Copier
 	Inspector ImageInspector
 	Mirrors   imagemirror.Resolver
@@ -197,6 +198,8 @@ func (resolver Resolver) Deliver(ctx context.Context, request Request) (Result, 
 			}
 		}
 		return result, nil
+	case "cnb":
+		return resolver.CNB.deliver(ctx, request)
 	case "lazycat":
 		result := Result{Mode: mode}
 		if request.Mutable {

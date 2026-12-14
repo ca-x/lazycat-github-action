@@ -323,3 +323,24 @@ In the target repository, configure `SOURCE_REPO_TOKEN`: GitHub personal Setting
 Set target Variables for source `owner/repo` and trusted branch. Select only successful push/manual runs of the exact source workflow, reject pull requests/forks and expired artifacts, and download only the expected versioned LPK Artifact with `actions/download-artifact@v8` using its `repository`, `run-id`, `name` and `github-token` inputs. Verify the package ID, SemVer, architecture, local SHA256 and runtime-file allowlist before upload. Do not publish raw source Release notes or source build logs by default. Use the target's own `GITHUB_TOKEN` with `contents: write` for Release operations, and point new tags at target-owned commits. Download/read back remote assets and verify hashes; reject attempts to replace different bytes at an existing version.
 
 Document the target's Actions entry, first dry run, token expiration and approval handling, and exact required Variables/Secrets in its README. Keep all enabled store steps in the same workflow after Release creation: events caused by `GITHUB_TOKEN` do not normally start another release-event workflow. Keep unrequested stores disabled; any enabled store uses its normal target/organization store credentials. Source remains build-only with no new cross-repository Secret.
+
+### CNB delivery
+
+For a reusable workflow caller with `delivery.mode: cnb`, merge these keys into the calling job. Omit `cnb-repo-slug` if the GitHub Variable `CNB_REPO_SLUG_LOWERCASE` is set.
+
+```yaml
+with:
+  cnb-repo-slug: team/app
+secrets:
+  CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+```
+
+For a composite Action step use the following environment.
+
+```yaml
+env:
+  CNB_REPO_SLUG_LOWERCASE: ${{ vars.CNB_REPO_SLUG_LOWERCASE }}
+  CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+```
+
+Keep the default `docker.cnb.cool` unless the owner specifies a trusted `CNB_DOCKER_REGISTRY`. Keep source Registry credentials separate. Never put the token in the project YAML or expose it to untrusted PRs.

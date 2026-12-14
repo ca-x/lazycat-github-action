@@ -21,6 +21,8 @@ jobs:
     # Remove mappings for stores that are disabled. Organization Secrets must
     # explicitly authorize this repository.
     secrets:
+      # For CNB delivery set variable CNB_REPO_SLUG_LOWERCASE and uncomment:
+      # CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
       # Optional PAT for repository Website updates (Administration: write).
       GH_REPO_TOKEN: ${{ secrets.GH_REPO_TOKEN }}
       LZC_API_HOST: ${{ secrets.LZC_API_HOST }}

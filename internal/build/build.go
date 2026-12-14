@@ -98,6 +98,7 @@ var protectedBuildEnvironment = map[string]struct{}{
 	"GITHUB_STATE":                   {},
 	"GITHUB_STEP_SUMMARY":            {},
 	"GITHUB_TOKEN":                   {},
+	"CNB_TOKEN":                      {},
 	"LAZYCAT_PASSWORD":               {},
 	"LAZYCAT_TOKEN":                  {},
 	"LAZYCAT_USERNAME":               {},

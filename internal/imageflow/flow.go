@@ -282,7 +282,7 @@ func (flow Flow) Check(ctx context.Context, request Request) (Result, error) {
 			needsUpdate = delivered.DigestChanged || delivered.DeliveryChanged
 		} else {
 			switch image.Delivery.Mode {
-			case "direct", "mirror":
+			case "direct", "mirror", "cnb":
 				delivered, err = flow.Deliverer.Deliver(ctx, deliveryRequest)
 				if err != nil {
 					return Result{}, wrapDeliveryError(image, err)

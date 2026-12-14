@@ -950,3 +950,37 @@ func TestLoadRejectsOversizedConfiguration(t *testing.T) {
 		t.Fatal("expected oversized configuration to fail")
 	}
 }
+
+func TestCNBDelivery(t *testing.T) {
+	const base = `version: 1
+project: {}
+update:
+  version_source:
+    type: image
+    image: web
+images:
+  - id: web
+    source: ghcr.io/org/web
+    target: service
+    service: web
+    delivery:
+      mode: cnb
+      cnb_image: web
+`
+	for _, tc := range []struct{ data, want string }{
+		{base, ""},
+		{strings.Replace(base, "mode: cnb", "mode: direct", 1), "only valid for cnb"},
+		{strings.Replace(base, "cnb_image: web", "cnb_image: ../bad", 1), "invalid cnb_image"},
+		{base + "stores:\n  official:\n    enabled: true\n", "official store requires lazycat"},
+		{base + "  - id: db\n    target: service\n    service: db\n    source: library/mysql\n    delivery: {mode: cnb, cnb_image: web}\n", "distinct cnb_image"},
+	} {
+		file := filepath.Join(t.TempDir(), "config.yml")
+		if err := os.WriteFile(file, []byte(tc.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := config.Load(file)
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("want %q, got %v", tc.want, err)
+		}
+	}
+}

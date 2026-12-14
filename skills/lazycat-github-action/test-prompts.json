@@ -1,5 +1,10 @@
 [
   {
+    "id": "cnb-multiple-images",
+    "prompt": "把 web 和 api 两个镜像复制到同一个 CNB 仓库 team/app，两个镜像共用版本标签，只发布私有商店。",
+    "expected": "分别配置 mode: cnb 和不同的 cnb_image，保留 source。用 CNB_REPO_SLUG_LOWERCASE 指定仓库，CNB_TOKEN 通过 Secret 传入，关闭官方商店。"
+  },
+  {
     "id": "large-upstream-automatic-discovery",
     "prompt": "GHCR Magpie 有10277个上游tag导致超过10000上限；Docker Hub也有超过五万个合法版本。请避免继续手调数量，保留跨分页的SemVer最新版本选择和目标平台回退。",
     "expected": "两个字段 max_tags 和 max_matching_tags 均省略或设为 0，启用自动完整分页，而不是默认再调成15000或50000。每页先筛选、按名称去重，完整候选集做 SemVer 排名和平台回退，不截断前N条、不把分页或字典序当时间。说明10分钟总超时、32 MiB保留状态计费预算和默认4 MiB单页限制，不承诺进程总内存32 MiB；预算或分页失败不使用部分结果。保留用户有意设置的正数安全cap。GHCR标准tag列表无时间字段，Docker Hub updated用last_updated并独立跟随next，不因全库Count或短页早停，也不用created冒充更新时间。"

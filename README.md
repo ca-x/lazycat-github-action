@@ -9,7 +9,7 @@ The Action uses [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc
 Current scope:
 
 - Milestone 1: static Web and Exec builds, LPK validation, SHA256, amd64 and arm64 Action binaries.
-- Milestone 2: stable, beta, date, nightly, and custom OCI checks; LazyCat, direct, and mirror delivery; pull requests; Artifacts; tags; Releases; Release Assets.
+- Milestone 2: stable, beta, date, nightly, and custom OCI checks; LazyCat, CNB, direct, and mirror delivery; pull requests; Artifacts; tags; Releases; Release Assets.
 - Milestone 3: LazyCat official developer-platform submission, MiaoMiao private-store submission, complete source-build examples, and the repository Agent Skill.
 
 ## Choose the interface
@@ -468,7 +468,7 @@ images:
 
 The Action compares the selected target-platform digest with the currently delivered image. An equal digest retains the current package version and is a successful no-op by default; optional address-only mirror migration is described below. A changed digest increments only the patch component (`1.4.6` → `1.4.7`), delivers the new image, and follows the normal versioned Release/store path. The current package version must be strict stable SemVer without prerelease or build metadata. `bump: patch` cannot be combined with `allow_downgrade`, tag-to-version mapping, or a non-`custom`/non-`created` rule.
 
-Mutable `direct` and `mirror` references are digest-pinned so the previous state is durable. Mutable mirrors require `require_digest_match: true`. Official-store workflows must continue to use `delivery.mode: lazycat`. Dry-run performs the same digest comparison without copying or writing. `image-results` reports `currentDigest`, `sourceDigest`, `digestChanged`, `bump`, `previousVersion`, and `selectedVersion` for auditability.
+Mutable `direct`, `cnb`, and `mirror` references are digest-pinned so the previous state is durable. Mutable mirrors require `require_digest_match: true`. Official-store workflows must continue to use `delivery.mode: lazycat`. Dry-run performs the same digest comparison without copying or writing. `image-results` reports `currentDigest`, `sourceDigest`, `digestChanged`, `bump`, `previousVersion`, and `selectedVersion` for auditability.
 
 For LazyCat delivery, the selected source digest is persisted in the Manifest's `upstream` comment and the remote copy uses that digest-pinned source reference. Subsequent runs compare the baseline without anonymously reading the private LazyCat Registry. A legacy LazyCat reference without a baseline performs one authenticated digest-pinned copy and compares the returned content-addressed reference; an external runtime performs one Registry migration copy without a version bump. A dry-run fails closed only for the legacy private-reference case where no read-only baseline exists yet.
 
@@ -507,6 +507,28 @@ delivery:
 The Action sends the selected source reference to the LazyCat developer platform with `Platform` equal to `project.target_arch` (`amd64` by default, optionally `arm64`). The platform performs a remote Registry-to-Registry copy and returns the final `registry.lazycat.cloud/...` reference. Local Docker is not used for this copy.
 
 This mode prefers a PAT in `LZC_API_TOKEN`; existing workflows may keep their legacy lzc-cli session token in `LAZYCAT_TOKEN`. `LZC_API_HOST` defaults to `appstore.api.lazycat.cloud` for PAT authentication and may be overridden. It is the only delivery mode accepted when `stores.official.enabled` is true.
+
+### CNB Registry copy
+
+```yaml
+images:
+  - id: web
+    source: ghcr.io/example/web
+    target: service
+    service: web
+    delivery: {mode: cnb, cnb_image: web}
+  - id: api
+    source: ghcr.io/example/api
+    target: service
+    service: api
+    delivery: {mode: cnb, cnb_image: api}
+```
+
+Set GitHub Variable `CNB_REPO_SLUG_LOWERCASE` to an existing CNB repository such as `team/app`. Pass a CNB access token with artifact push and pull permissions as Secret `CNB_TOKEN`. The reusable workflow reads the variable and accepts the secret via `secrets`. For the composite Action pass both through `env`. Optional `CNB_DOCKER_REGISTRY` defaults to `docker.cnb.cool`. Inputs `cnb-repo-slug` and `cnb-docker-registry` override the corresponding variables. Use only a trusted registry host because it receives the token.
+
+Following [CNB artifact path rules](https://docs.cnb.cool/en/artifact/docker.html#push-in-cloud-native-build), these images use independent paths `docker.cnb.cool/team/app/web` and `docker.cnb.cool/team/app/api` and can share tags. Omit `cnb_image` on one image to use `docker.cnb.cool/team/app` directly. Each name must be unique within the configuration.
+
+The runner copies the selected platform image by digest through the Registry API, verifies the pushed tag and writes `path:tag@sha256:…` to the Manifest. No Docker daemon is needed. Dry runs and unchanged references skip the push. Ensure runtime clients can pull the image. The official store requires `lazycat`.
 
 ### Configurable Registry mirror
 
@@ -553,13 +575,14 @@ delivery:
 
 The Manifest uses the selected source image directly. The Action performs no copy. Use this for a private store or a deployment that intentionally relies on an external Registry or image accelerator.
 
-`direct` and `mirror` are rejected when official-store mode is enabled. They are intended for non-official distribution.
+`direct`, `cnb`, and `mirror` are rejected when official-store mode is enabled. They are intended for non-official distribution.
 
 ## Does the Runner need Docker?
 
 | Scenario | Docker requirement |
 |---|---|
 | Inspect public OCI tags and manifests | No |
+| CNB image copy | No |
 | LazyCat remote image copy | No |
 | Direct or mirror reference update | No |
 | Authenticate the reusable workflow to a private source Registry | Docker CLI is required; GitHub-hosted Linux Runners include it |
@@ -767,7 +790,7 @@ stores:
         - .github/screenshots/mobile-3.png
 ```
 
-`create_if_missing: false` publishes only to an application that already exists. When creation is enabled, `application.name` defaults to `package.yml.name`; `language` defaults to `zh`. Official mode enforces the lzc-cli-compatible preferences, including official locales, an icon no larger than 200 KB, SemVer metadata, and LazyCat Registry runtime images. General compatibility warnings such as an unknown `container_name` remain visible but do not block the build. Only warnings classified as official-store warnings block official publication, and they never block a private-only workflow. Any configured `direct` or `mirror` image makes configuration fail before publishing.
+`create_if_missing: false` publishes only to an application that already exists. When creation is enabled, `application.name` defaults to `package.yml.name`; `language` defaults to `zh`. Official mode enforces the lzc-cli-compatible preferences, including official locales, an icon no larger than 200 KB, SemVer metadata, and LazyCat Registry runtime images. General compatibility warnings such as an unknown `container_name` remain visible but do not block the build. Only warnings classified as official-store warnings block official publication, and they never block a private-only workflow. Any configured `direct`, `cnb`, or `mirror` image makes configuration fail before publishing.
 
 The application-information fields are optional. Adding `brief`, `description`, `keywords`, either support flag as true, or either screenshot list enables authenticated first-submission state detection through the developer API; `language`, `name`, `source`, and `source_author` alone retain create-only behavior. Both support flags default to false. The Action does not infer first submission from the public catalog. It distinguishes a missing application, an application whose information is incomplete, approved information, and an existing pending review. Approved information is not uploaded again. A pending review fails closed before any LPK or screenshot upload.
 
@@ -826,7 +849,7 @@ When the same Secret name exists at multiple levels, the most specific value win
 
 The Action sends JSON to `POST /api/v1/apps` for a new application or `POST /api/v1/apps/{APP_ID}/versions` for an external version. Both `downloadUrl` and the confirmed 64-character lowercase `sha256` are required. The reusable workflow passes the SHA verified against GitHub to the publish operation, which recomputes the local LPK and rejects any mismatch. The URL must be a real `https://github.com/<owner>/<repo>/releases/download/...` asset URL. The store can record the supplied checksum without downloading the LPK merely to recompute it. The same version and SHA256 is returned as an idempotent existing result; different content under the same version fails.
 
-The private store supports Docker `lazycat`, `direct`, and `mirror` delivery, plus applications with no Docker images. `direct` and `mirror` applications are intentionally not publishable to the official store.
+The private store supports Docker `lazycat`, `direct`, `cnb`, and `mirror` delivery, plus applications with no Docker images. `direct`, `cnb`, and `mirror` applications are intentionally not publishable to the official store.
 
 ## Tag and release builds for static, Exec, Go, Rust, and TypeScript projects
 

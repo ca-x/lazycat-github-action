@@ -77,13 +77,13 @@ func TestReusableWorkflowContractAndActionRefs(t *testing.T) {
 	if keepAlive["type"] != "boolean" || keepAlive["default"] != true {
 		t.Fatalf("keep-alive must be a boolean input enabled by default: %#v", keepAlive)
 	}
-	for _, name := range []string{"config", "operation", "runner", "image-id", "version", "dry-run", "changelog", "changelog-template", "release-repository", "release-target-commitish", "toolchains", "go-version", "node-version", "rust-toolchain", "node-package-manager", "enable-qemu", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
+	for _, name := range []string{"config", "operation", "runner", "image-id", "version", "dry-run", "changelog", "changelog-template", "release-repository", "release-target-commitish", "toolchains", "go-version", "node-version", "rust-toolchain", "node-package-manager", "enable-qemu", "cnb-repo-slug", "cnb-docker-registry", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
 		if _, found := inputs[name]; !found {
 			t.Fatalf("missing workflow input %q", name)
 		}
 	}
 	secrets, _ := call["secrets"].(map[string]any)
-	for _, name := range []string{"GH_RELEASE_TOKEN", "LZC_API_HOST", "LZC_API_TOKEN", "LAZYCAT_TOKEN", "APPSTORE_URL", "APPSTORE_TOKEN", "APP_ID", "PRIVATE_STORE_GROUP_CODES", "REGISTRY", "REGISTRY_USERNAME", "REGISTRY_PASSWORD"} {
+	for _, name := range []string{"CNB_TOKEN", "GH_RELEASE_TOKEN", "LZC_API_HOST", "LZC_API_TOKEN", "LAZYCAT_TOKEN", "APPSTORE_URL", "APPSTORE_TOKEN", "APP_ID", "PRIVATE_STORE_GROUP_CODES", "REGISTRY", "REGISTRY_USERNAME", "REGISTRY_PASSWORD"} {
 		if _, found := secrets[name]; !found {
 			t.Fatalf("missing workflow secret %q", name)
 		}
@@ -104,6 +104,8 @@ func TestReusableWorkflowContractAndActionRefs(t *testing.T) {
 	lazycat, _ := jobs["lazycat"].(map[string]any)
 	environment, _ := lazycat["env"].(map[string]any)
 	for name, want := range map[string]string{
+		"CNB_REPO_SLUG_LOWERCASE":  "${{ inputs.cnb-repo-slug || vars.CNB_REPO_SLUG_LOWERCASE }}",
+		"CNB_DOCKER_REGISTRY":      "${{ inputs.cnb-docker-registry || vars.CNB_DOCKER_REGISTRY }}",
 		"LAZYCAT_DOCKER_MIRROR":    "${{ inputs.docker-mirror || vars.LAZYCAT_DOCKER_MIRROR }}",
 		"LAZYCAT_GHCR_MIRROR":      "${{ inputs.ghcr-mirror || vars.LAZYCAT_GHCR_MIRROR }}",
 		"LAZYCAT_REGISTRY_MIRRORS": "${{ inputs.registry-mirrors || vars.LAZYCAT_REGISTRY_MIRRORS }}",
@@ -393,7 +395,7 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	for _, input := range []string{"operation", "config", "image-id", "version", "changelog", "changelog-template", "release-repository", "lpk-path", "download-url", "sha256", "dry-run", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
+	for _, input := range []string{"operation", "config", "image-id", "version", "changelog", "changelog-template", "release-repository", "lpk-path", "download-url", "sha256", "dry-run", "cnb-repo-slug", "cnb-docker-registry", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
 		if _, exists := document.Inputs[input]; !exists {
 			t.Fatalf("missing input %q", input)
 		}
@@ -416,6 +418,9 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 		"INPUT_RELEASE_REPOSITORY":      "${{ inputs['release-repository'] }}",
 		"GH_RELEASE_TOKEN":              "${{ env.GH_RELEASE_TOKEN }}",
 		"LAZYCAT_GUARD_OFFICIAL_REVIEW": "${{ env.LAZYCAT_GUARD_OFFICIAL_REVIEW }}",
+		"CNB_REPO_SLUG_LOWERCASE":       "${{ inputs['cnb-repo-slug'] || env.CNB_REPO_SLUG_LOWERCASE }}",
+		"CNB_DOCKER_REGISTRY":           "${{ inputs['cnb-docker-registry'] || env.CNB_DOCKER_REGISTRY }}",
+		"CNB_TOKEN":                     "${{ env.CNB_TOKEN }}",
 		"LAZYCAT_DOCKER_MIRROR":         "${{ inputs['docker-mirror'] || env.LAZYCAT_DOCKER_MIRROR }}",
 		"LAZYCAT_GHCR_MIRROR":           "${{ inputs['ghcr-mirror'] || env.LAZYCAT_GHCR_MIRROR }}",
 		"LAZYCAT_REGISTRY_MIRRORS":      "${{ inputs['registry-mirrors'] || env.LAZYCAT_REGISTRY_MIRRORS }}",
@@ -427,8 +432,8 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if strings.Contains(string(data), "vars.") {
 		t.Fatal("composite action metadata must not reference the unsupported vars context")
 	}
-	if got := actionBootstrapVersion(t); got != "v1.3.12" {
-		t.Fatalf("action.yml bootstrap version=%q, want v1.3.12", got)
+	if got := actionBootstrapVersion(t); got != "v1.4.0" {
+		t.Fatalf("action.yml bootstrap version=%q, want v1.4.0", got)
 	}
 }
 

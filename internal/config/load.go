@@ -19,6 +19,7 @@ import (
 const maxConfigBytes = 1 << 20
 
 var imageIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+var cnbImagePattern = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*$`)
 
 func Load(filename string) (Config, error) {
 	file, err := os.Open(filename)
@@ -250,6 +251,7 @@ func validate(value Config) error {
 		toolchains[toolchain.Kind] = struct{}{}
 	}
 	images := make(map[string]struct{}, len(value.Images))
+	cnbImages := map[string]string{}
 	targets := make(map[string]string, len(value.Images))
 	for _, image := range value.Images {
 		if image.ID == "" {
@@ -294,6 +296,18 @@ func validate(value Config) error {
 		targets[targetKey] = image.ID
 		if err := validateImageRule(image); err != nil {
 			return fmt.Errorf("image %q: %w", image.ID, err)
+		}
+		if image.Delivery.Mode == "cnb" {
+			name := image.Delivery.CNBImage
+			if name != "" && !cnbImagePattern.MatchString(name) {
+				return fmt.Errorf("invalid cnb_image %q", name)
+			}
+			if prior, ok := cnbImages[name]; ok {
+				return fmt.Errorf("images %q and %q require distinct cnb_image names", prior, image.ID)
+			}
+			cnbImages[name] = image.ID
+		} else if image.Delivery.CNBImage != "" {
+			return errors.New("cnb_image is only valid for cnb delivery")
 		}
 		if value.Stores.Official.Enabled && image.Delivery.Mode != "lazycat" {
 			return fmt.Errorf("official store requires lazycat delivery for image %q", image.ID)
@@ -470,7 +484,7 @@ func validateImageRule(image Image) error {
 		}
 	}
 	switch image.Delivery.Mode {
-	case "lazycat", "direct":
+	case "lazycat", "direct", "cnb":
 		if image.Delivery.ImageTemplate != "" {
 			return fmt.Errorf("image_template is only valid for mirror delivery")
 		}

@@ -97,6 +97,16 @@ on:
         type: boolean
         required: false
         default: true
+      cnb-repo-slug:
+        description: CNB destination group/repository.
+        type: string
+        required: false
+        default: ""
+      cnb-docker-registry:
+        description: CNB registry host (docker.cnb.cool).
+        type: string
+        required: false
+        default: ""
       docker-mirror:
         description: Optional Docker Hub mirror registry/path prefix; defaults to docker.1ms.run.
         type: string
@@ -113,6 +123,8 @@ on:
         required: false
         default: ""
     secrets:
+      CNB_TOKEN:
+        required: false
       GH_RELEASE_TOKEN:
         required: false
       GH_REPO_TOKEN:
@@ -236,6 +248,8 @@ jobs:
       REGISTRY: ${{ secrets.REGISTRY }}
       REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      CNB_REPO_SLUG_LOWERCASE: ${{ inputs.cnb-repo-slug || vars.CNB_REPO_SLUG_LOWERCASE }}
+      CNB_DOCKER_REGISTRY: ${{ inputs.cnb-docker-registry || vars.CNB_DOCKER_REGISTRY }}
       LAZYCAT_DOCKER_MIRROR: ${{ inputs.docker-mirror || vars.LAZYCAT_DOCKER_MIRROR }}
       LAZYCAT_GHCR_MIRROR: ${{ inputs.ghcr-mirror || vars.LAZYCAT_GHCR_MIRROR }}
       LAZYCAT_REGISTRY_MIRRORS: ${{ inputs.registry-mirrors || vars.LAZYCAT_REGISTRY_MIRRORS }}
@@ -402,6 +416,7 @@ jobs:
         id: lazycat
         uses: ca-x/lazycat-github-action@v1
         env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GH_REPO_TOKEN: ${{ secrets.GH_REPO_TOKEN }}
           GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
           LZC_API_HOST: ${{ secrets.LZC_API_HOST }}

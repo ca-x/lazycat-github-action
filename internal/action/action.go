@@ -213,7 +213,9 @@ func DefaultDependenciesWithEnv(host platform.Host, getenv func(string) string) 
 	registryClient := registry.New()
 	resolver := platformauth.Resolver{}
 	storeClient := &platformImageCopier{resolver: resolver}
-	deliveryResolver := delivery.Resolver{Copier: storeClient, Inspector: registryClient, Mirrors: mirrors}
+	deliveryResolver := delivery.Resolver{CNB: delivery.CNB{
+		Registry: getenv("CNB_DOCKER_REGISTRY"), Slug: getenv("CNB_REPO_SLUG_LOWERCASE"), Token: getenv("CNB_TOKEN"),
+	}, Copier: storeClient, Inspector: registryClient, Mirrors: mirrors}
 	imageFlow := imageflow.Flow{
 		Registry:     registryClient,
 		Deliverer:    deliveryResolver,

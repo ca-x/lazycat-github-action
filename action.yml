@@ -51,6 +51,14 @@ inputs:
     description: Calculate the plan without changing files or remote state.
     required: false
     default: "false"
+  cnb-repo-slug:
+    description: CNB destination group/repository.
+    required: false
+    default: ""
+  cnb-docker-registry:
+    description: CNB registry host (docker.cnb.cool).
+    required: false
+    default: ""
   docker-mirror:
     description: Optional Docker Hub mirror registry/path prefix.
     required: false
@@ -154,7 +162,7 @@ runs:
       id: run
       shell: bash
       env:
-        LAZYCAT_ACTION_VERSION: v1.3.12
+        LAZYCAT_ACTION_VERSION: v1.4.0
         GITHUB_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
         GH_REPO_TOKEN: ${{ env.GH_REPO_TOKEN }}
         GH_RELEASE_TOKEN: ${{ env.GH_RELEASE_TOKEN }}
@@ -170,6 +178,9 @@ runs:
         INPUT_SHA256: ${{ inputs.sha256 }}
         INPUT_DRY_RUN: ${{ inputs['dry-run'] }}
         LAZYCAT_GUARD_OFFICIAL_REVIEW: ${{ env.LAZYCAT_GUARD_OFFICIAL_REVIEW }}
+        CNB_TOKEN: ${{ env.CNB_TOKEN }}
+        CNB_REPO_SLUG_LOWERCASE: ${{ inputs['cnb-repo-slug'] || env.CNB_REPO_SLUG_LOWERCASE }}
+        CNB_DOCKER_REGISTRY: ${{ inputs['cnb-docker-registry'] || env.CNB_DOCKER_REGISTRY }}
         LAZYCAT_DOCKER_MIRROR: ${{ inputs['docker-mirror'] || env.LAZYCAT_DOCKER_MIRROR }}
         LAZYCAT_GHCR_MIRROR: ${{ inputs['ghcr-mirror'] || env.LAZYCAT_GHCR_MIRROR }}
         LAZYCAT_REGISTRY_MIRRORS: ${{ inputs['registry-mirrors'] || env.LAZYCAT_REGISTRY_MIRRORS }}

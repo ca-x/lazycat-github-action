@@ -9,7 +9,7 @@ Action 使用 [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc-t
 当前交付范围：
 
 - Milestone 1：静态 Web 和 Exec 构建、LPK 校验、SHA256、amd64 和 arm64 Action 二进制。
-- Milestone 2：stable、beta、date、nightly 和 custom OCI 检查；LazyCat、direct 和 mirror 镜像交付；Pull Request；Artifact；tag；Release；Release Asset。
+- Milestone 2：stable、beta、date、nightly 和 custom OCI 检查；LazyCat、CNB、direct 和 mirror 镜像交付；Pull Request；Artifact；tag；Release；Release Asset。
 - Milestone 3：懒猫官方开发者平台提交、喵喵私有商店提交、完整源码构建示例和仓库内 Agent Skill。
 
 ## 选择使用方式
@@ -467,7 +467,7 @@ images:
 
 Action 会比较目标架构的上游 digest 与当前已交付镜像 digest。digest 相同则包版本保持不变，默认成功 no-op；如需仅迁移加速地址，可启用下文的 `delivery.migrate_on_mirror_change`。digest 变化时只递增 patch（`1.4.6` → `1.4.7`），交付新镜像并进入正常的版本化 Release/商店流程。当前包版本必须是没有 prerelease/build metadata 的严格稳定 SemVer。`bump: patch` 不能与 `allow_downgrade`、标签版本映射或非 `custom`/非 `created` 规则组合。
 
-mutable `direct` 和 `mirror` 引用会固定 digest，确保上次状态可追踪；mirror 必须设置 `require_digest_match: true`。官方商店仍强制使用 `delivery.mode: lazycat`。dry-run 会做同样的 digest 比较，但不会复制镜像或写文件。`image-results` 会输出 `currentDigest`、`sourceDigest`、`digestChanged`、`bump`、`previousVersion` 和 `selectedVersion` 供审计。
+mutable `direct`、`cnb` 和 `mirror` 引用会固定 digest，确保上次状态可追踪；mirror 必须设置 `require_digest_match: true`。官方商店仍强制使用 `delivery.mode: lazycat`。dry-run 会做同样的 digest 比较，但不会复制镜像或写文件。`image-results` 会输出 `currentDigest`、`sourceDigest`、`digestChanged`、`bump`、`previousVersion` 和 `selectedVersion` 供审计。
 
 LazyCat 交付会把选中的源 digest 持久化到 Manifest 的 `upstream` 注释，并使用该 digest 固定的源引用执行远程复制。后续运行直接比较这个基线，不会匿名读取私有 LazyCat Registry。没有基线的旧 LazyCat 引用会做一次已认证、digest 固定的复制，并比较返回的内容寻址引用；外部运行镜像会先迁移到 LazyCat Registry，但不误加版本。只有“旧私有引用且尚无只读基线”的首次 dry-run 会失败关闭，完成一次可信非 dry-run 迁移后即可正常只读检查。
 
@@ -506,6 +506,28 @@ delivery:
 Action 把选中的源镜像提交给懒猫开发者平台，并把 `Platform` 设置为 `project.target_arch`（默认 `amd64`，可选 `arm64`）。开发者平台执行远端 Registry-to-Registry 复制，返回最终的 `registry.lazycat.cloud/...` 地址。本地 Docker 不参与这次复制。
 
 该模式优先使用 `LZC_API_TOKEN` 中的 PAT；历史 workflow 可以继续使用 `LAZYCAT_TOKEN` 中的 lzc-cli 会话 token。PAT 认证的 `LZC_API_HOST` 默认使用 `appstore.api.lazycat.cloud`，可通过环境变量覆盖。启用官方商店模式时只能使用这种交付方式。
+
+### 复制到 CNB Registry
+
+```yaml
+images:
+  - id: web
+    source: ghcr.io/example/web
+    target: service
+    service: web
+    delivery: {mode: cnb, cnb_image: web}
+  - id: api
+    source: ghcr.io/example/api
+    target: service
+    service: api
+    delivery: {mode: cnb, cnb_image: api}
+```
+
+在 GitHub Variables 中设置 `CNB_REPO_SLUG_LOWERCASE`，值为已有的 CNB 仓库路径，例如 `team/app`。将具备制品推送和拉取权限的访问令牌保存为 Secret `CNB_TOKEN`。可复用工作流自动读取变量，调用方通过 `secrets` 传递令牌。组合 Action 通过 `env` 传入两者。可选变量 `CNB_DOCKER_REGISTRY` 默认为 `docker.cnb.cool`。输入参数 `cnb-repo-slug` 和 `cnb-docker-registry` 优先于对应变量。仅配置可信的 Registry 主机，令牌会用于登录该主机。
+
+按 [CNB 制品路径规则](https://docs.cnb.cool/en/artifact/docker.html#push-in-cloud-native-build)，以上两个镜像分别推送至 `docker.cnb.cool/team/app/web` 和 `docker.cnb.cool/team/app/api`，可共用相同标签。单个镜像可省略 `cnb_image`，直接使用 `docker.cnb.cool/team/app`。同一份配置中各镜像的制品路径必须唯一。
+
+Runner 通过 Registry API 按 digest 复制目标架构镜像，核对推送后的摘要，再将 `路径:标签@sha256:…` 写入 Manifest。无需 Docker daemon。dry-run 或引用未变化时跳过推送。请确保运行环境能拉取该镜像。官方商店仍要求 `lazycat`。
 
 ### 可配置的 Registry 镜像源
 
@@ -552,13 +574,14 @@ delivery:
 
 Manifest 直接使用选中的源镜像，Action 不执行复制。这个模式适合私有商店，或者明确依赖外部 Registry 的部署。
 
-官方商店模式会拒绝 `direct` 和 `mirror`。这两种方式只用于非官方分发。
+官方商店模式会拒绝 `direct`、`cnb` 和 `mirror`。这三种方式只用于非官方分发。
 
 ## Runner 是否需要 Docker
 
 | 场景 | Docker 要求 |
 |---|---|
 | 检查公开 OCI tag 和 manifest | 不需要 |
+| CNB 镜像复制 | 不需要 |
 | LazyCat 远端镜像复制 | 不需要 |
 | direct 或 mirror 地址更新 | 不需要 |
 | reusable workflow 登录私有源 Registry | 需要 Docker CLI；GitHub 托管 Linux Runner 已安装 |
@@ -762,7 +785,7 @@ stores:
         - .github/screenshots/mobile-3.png
 ```
 
-`create_if_missing: false` 只允许发布到已经存在的应用。允许创建时，`application.name` 默认读取 `package.yml.name`，`language` 默认为 `zh`。官方模式会执行与 lzc-cli 偏好一致的检查，包括 locales、图标不超过 200 KB、SemVer 元数据和 LazyCat Registry 运行镜像。`container_name` 等一般兼容性 warning 仍会展示，但不会阻断构建；只有被分类为官方商店 warning 的问题才会阻断官方发布，而且不会影响仅启用私有商店的 workflow。只要配置了 `direct` 或 `mirror`，就会在发布前失败。
+`create_if_missing: false` 只允许发布到已经存在的应用。允许创建时，`application.name` 默认读取 `package.yml.name`，`language` 默认为 `zh`。官方模式会执行与 lzc-cli 偏好一致的检查，包括 locales、图标不超过 200 KB、SemVer 元数据和 LazyCat Registry 运行镜像。`container_name` 等一般兼容性 warning 仍会展示，但不会阻断构建；只有被分类为官方商店 warning 的问题才会阻断官方发布，而且不会影响仅启用私有商店的 workflow。只要配置了 `direct`、`cnb` 或 `mirror`，就会在发布前失败。
 
 应用信息字段都是可选附加参数。配置 `brief`、`description`、`keywords`、任一值为 true 的支持开关，或任一截图列表时，才会启用带认证的首次信息提交状态判断；只配置 `language`、`name`、`source`、`source_author` 时仍保持原有的仅创建应用行为。两个支持开关默认均为 false。Action 不通过匿名公开目录猜测首次提交，而是区分应用不存在、应用信息缺失、信息已审核和已有待审核任务。已审核的信息不会重复上传；存在待审核任务时，会在上传 LPK 或截图前失败。
 
@@ -821,7 +844,7 @@ reusable workflow 只按名称读取 GitHub Actions Secret，不区分它来自�
 
 新建应用调用 `POST /api/v1/apps`；已有应用的外部版本调用 `POST /api/v1/apps/{APP_ID}/versions`，两者都发送 JSON。`downloadUrl` 和确认过的 64 位小写 `sha256` 都是必填项。reusable workflow 会把 GitHub 校验过的 SHA 传给发布操作，发布操作重新计算本地 LPK，任何不一致都会失败。URL 必须是真实的 `https://github.com/<owner>/<repo>/releases/download/...` Release Asset 地址。私有商店可以直接记录 Action 提供的 checksum，不需要仅为了重新计算 SHA256 而下载 LPK。相同版本和 SHA256 会幂等返回已有结果；同版本内容不同会失败。
 
-私有商店支持 Docker 的 `lazycat`、`direct`、`mirror` 三种模式，也支持完全没有 Docker 镜像的应用。`direct` 和 `mirror` 应用不能误发官方商店。
+私有商店支持 Docker 的 `lazycat`、`direct`、`mirror`、`cnb` 四种模式，也支持完全没有 Docker 镜像的应用。`direct`、`cnb` 和 `mirror` 应用不能误发官方商店。
 
 ## 静态、Exec、Go、Rust 和 TypeScript 的 tag/release 构建
 

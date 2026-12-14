@@ -36,6 +36,8 @@ images:
     source: ghcr.io/acme/example-web
     channel: stable
     delivery:
+      # For CNB, disable the official store and replace this mode with cnb.
+      # Set cnb_image: web for a named artifact in a shared repository.
       mode: lazycat
 
 stores:
