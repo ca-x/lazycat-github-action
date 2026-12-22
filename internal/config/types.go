@@ -135,6 +135,18 @@ func (store OfficialStore) ShouldContinueIfNewerVersion() bool {
 	return store.ContinueIfNewerVersion == nil || *store.ContinueIfNewerVersion
 }
 
+// CompareReviewCandidate is shared by version discovery and the final upload guard.
+// Git projects have no comparable candidate unless a pinned image is explicitly
+// tracked and the project opts into continuing past older reviews.
+func (cfg Config) CompareReviewCandidate() bool {
+	source, store := cfg.Update.VersionSource, cfg.Stores.Official
+	if source.Type == VersionSourceImage {
+		return store.ShouldContinueIfNewerVersion()
+	}
+	return source.Type == VersionSourceGit && source.EmbeddedImage != "" &&
+		store.ContinueIfNewerVersion != nil && *store.ContinueIfNewerVersion
+}
+
 type OfficialRetry struct {
 	Enabled          bool          `yaml:"enabled"`
 	MaxAttempts      int           `yaml:"max_attempts"`

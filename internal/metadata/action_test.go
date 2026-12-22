@@ -432,8 +432,8 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if strings.Contains(string(data), "vars.") {
 		t.Fatal("composite action metadata must not reference the unsupported vars context")
 	}
-	if got := actionBootstrapVersion(t); got != "v1.4.1" {
-		t.Fatalf("action.yml bootstrap version=%q, want v1.4.1", got)
+	if got := actionBootstrapVersion(t); got != "v1.4.2" {
+		t.Fatalf("action.yml bootstrap version=%q, want v1.4.2", got)
 	}
 }
 

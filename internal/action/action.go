@@ -406,7 +406,8 @@ func Run(ctx context.Context, input Input, dependencies Dependencies) (Result, e
 			if version == "" {
 				return Result{}, actionError(CodeConfigInvalid, "official waiting-review lookup returned an empty version", nil)
 			}
-			if operation == OperationCheck && cfg.Stores.Official.ShouldContinueIfNewerVersion() {
+			discoverEmbedded := cfg.Update.VersionSource.EmbeddedImage != "" && discoverEmbeddedImage(input)
+			if (operation == OperationCheck || discoverEmbedded) && cfg.CompareReviewCandidate() {
 				officialReviewVersion = version
 				logger.Info("official review found; checking whether the selected image version is newer", "package", info.PackageID, "review_version", version)
 			} else {
@@ -418,7 +419,7 @@ func Run(ctx context.Context, input Input, dependencies Dependencies) (Result, e
 	switch operation {
 	case OperationBuild:
 		if cfg.Update.VersionSource.EmbeddedImage != "" {
-			result, err = runEmbeddedBuild(ctx, input, cfg, info, dependencies)
+			result, err = runEmbeddedBuild(ctx, input, cfg, info, officialReviewVersion, dependencies)
 		} else {
 			result, err = runBuild(ctx, input, cfg, info, dependencies, buildOptions{})
 		}
@@ -451,7 +452,9 @@ func pausedOfficialReviewResult(input Input, operation Operation, reviewVersion 
 	result.Operation = string(operation)
 	result.OfficialReviewPending = true
 	result.OfficialReviewVersion = reviewVersion
-	logger.Info(message, "package", info.PackageID, "review_version", reviewVersion)
+	if logger != nil {
+		logger.Info(message, "package", info.PackageID, "review_version", reviewVersion)
+	}
 	if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
 		return Result{}, actionError(CodeStorePublishFailed, "unable to write paused Action result", err)
 	}

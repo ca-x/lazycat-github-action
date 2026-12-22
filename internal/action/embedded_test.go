@@ -53,7 +53,15 @@ build:
 	for _, tc := range []struct {
 		name, tag, digest, requested, wantErr string
 		dry, build, fail, changed             bool
+		review, policy                        string
+		paused                                bool
 	}{
+		{name: "older review opted in", review: "1.9.9", policy: "true", tag: "1.10.0", digest: newDigest, build: true, changed: true},
+		{name: "same review", review: "1.10.0", policy: "true", tag: "1.10.0", digest: newDigest, paused: true},
+		{name: "newer review", review: "1.11.0", policy: "true", tag: "1.10.0", digest: newDigest, paused: true},
+		{name: "invalid review", review: "latest", policy: "true", tag: "1.10.0", digest: newDigest, wantErr: action.CodeConfigInvalid},
+		{name: "default pauses before discovery", review: "1.9.9", tag: "missing", paused: true},
+		{name: "disabled pauses before discovery", review: "1.9.9", policy: "false", tag: "missing", paused: true},
 		{name: "schedule", tag: "1.10.0", digest: newDigest, build: true, changed: true},
 		{name: "dry-run", tag: "1.10.0", digest: newDigest, dry: true, changed: true},
 		{name: "already current", tag: "1.2.3", digest: oldDigest},
@@ -70,7 +78,14 @@ build:
 			t.Chdir(root)
 			original := prefix + "1.2.3@" + oldDigest + "\n"
 			candidate := prefix + tc.tag + "@" + tc.digest + "\n"
-			for file, body := range map[string]string{"config.yml": cfg, "package.yml": "package: cloud.example.reader\nversion: 1.2.3\n", "lzc-manifest.yml": manifest, "lzc-build.yml": "images:\n  reader: {dockerfile: Dockerfile, builder: local}\n", "Dockerfile": original} {
+			settings := cfg
+			if tc.review != "" {
+				settings += "stores:\n  official:\n    enabled: true\n"
+				if tc.policy != "" {
+					settings += "    continue_if_newer_version: " + tc.policy + "\n"
+				}
+			}
+			for file, body := range map[string]string{"config.yml": settings, "package.yml": "package: cloud.example.reader\nversion: 1.2.3\n", "lzc-manifest.yml": manifest, "lzc-build.yml": "images:\n  reader: {dockerfile: Dockerfile, builder: local}\n", "Dockerfile": original} {
 				if err := os.WriteFile(file, []byte(body), 0644); err != nil {
 					t.Fatal(err)
 				}
@@ -84,6 +99,9 @@ build:
 			}
 			deps := action.DefaultDependencies(platform.Host{OS: "linux", Arch: "amd64"})
 			deps.EmbeddedRegistry = embeddedRegistry{t, tc.tag, tc.digest}
+			deps.WaitingReviewVersion = func(context.Context, string) (string, bool, error) {
+				return tc.review, tc.review != "", nil
+			}
 			built := false
 			deps.Build = func(_ context.Context, req actionbuild.Request) (actionbuild.Result, error) {
 				built = true
@@ -111,7 +129,11 @@ build:
 				if !errors.As(err, &ae) || ae.Code != tc.wantErr {
 					t.Fatalf("want %s; got %v", tc.wantErr, err)
 				}
-			} else if err != nil || got.Changed != tc.changed || got.EmbeddedDockerfile != filepath.Join(root, "Dockerfile") || (tc.changed && got.Version != tc.tag) {
+			} else if tc.paused {
+				if err != nil || !got.OfficialReviewPending || got.OfficialReviewVersion != tc.review || got.Changed || got.Version != "1.2.3" {
+					t.Fatalf("paused result=%+v err=%v", got, err)
+				}
+			} else if err != nil || got.OfficialReviewPending || got.Changed != tc.changed || got.EmbeddedDockerfile != filepath.Join(root, "Dockerfile") || (tc.changed && got.Version != tc.tag) {
 				t.Fatalf("result=%+v err=%v", got, err)
 			}
 			wantDocker, wantVersion := original, "1.2.3"

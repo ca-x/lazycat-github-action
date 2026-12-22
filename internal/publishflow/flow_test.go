@@ -46,16 +46,22 @@ func TestPublishOfficialPropagatesVerifiedArtifactAndRetryPolicy(t *testing.T) {
 	}
 	cfg := publishConfig()
 	cfg.Stores.Official.Enabled = true
+	enabled := true
+	cfg.Update.VersionSource = config.VersionSource{Type: config.VersionSourceGit, EmbeddedImage: "reader"}
+	cfg.Stores.Official.ContinueIfNewerVersion = &enabled
 	cfg.Release.StoreChangelogFormat = "markdown" // Preserve the exact legacy payload in this mode.
 	cfg.Stores.Official.Retry = config.OfficialRetry{
 		Enabled: true, MaxAttempts: 4, InitialDelay: 3 * time.Second, MaxDelay: 45 * time.Second,
 	}
 	result, err := flow.Publish(t.Context(), publishflow.Request{
 		Target: publishflow.TargetOfficial, Config: cfg, Project: projectInfo(), LPKPath: "/repo/dist/app.lpk",
-		Version: "1.2.3", Changelog: changelog,
+		Version: "1.2.3", Changelog: changelog, GuardOfficialReview: true,
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !published.GuardPendingReview || !published.ContinueIfNewerVersion {
+		t.Fatal("embedded image policy missing from final official review check")
 	}
 	if result.Official == nil || !result.Official.Published || result.Private != nil || published.ProjectRoot != "/repo" || published.PackageID != "cloud.lazycat.example" || published.SHA256 != artifactSHA || published.Changelog != changelog || strings.Join(published.Locales, ",") != "zh,en" {
 		t.Fatalf("result=%#v request=%#v", result, published)

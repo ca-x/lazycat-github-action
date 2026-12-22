@@ -22,7 +22,13 @@ type embeddedRegistry interface {
 
 var stableTag = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
-func runEmbeddedBuild(ctx context.Context, input Input, cfg config.Config, info project.Info, deps Dependencies) (Result, error) {
+func discoverEmbeddedImage(input Input) bool {
+	auto := (input.Operation == "" || input.Operation == OperationAuto) &&
+		(input.EventName == "schedule" || input.EventName == "workflow_dispatch")
+	return input.Version == "" && input.RefType != "tag" && (input.Operation == OperationCheck || auto)
+}
+
+func runEmbeddedBuild(ctx context.Context, input Input, cfg config.Config, info project.Info, reviewVersion string, deps Dependencies) (Result, error) {
 	pin, err := imagebuild.ReadPin(info, cfg.Update.VersionSource.EmbeddedImage)
 	if err != nil || deps.EmbeddedRegistry == nil {
 		return Result{}, actionError(CodeConfigInvalid, "embedded_image requires a referenced local Dockerfile containing only FROM registry/repository:X.Y.Z@sha256:<digest>", err)
@@ -32,9 +38,7 @@ func runEmbeddedBuild(ctx context.Context, input Input, cfg config.Config, info 
 		return Result{}, actionError(CodeConfigInvalid, "embedded Dockerfile tag, package version and requested version must agree; run auto on the default branch before tagging", err)
 	}
 	target := cfg.Project.Target()
-	auto := (input.Operation == "" || input.Operation == OperationAuto) &&
-		(input.EventName == "schedule" || input.EventName == "workflow_dispatch")
-	discover := input.Version == "" && input.RefType != "tag" && (input.Operation == OperationCheck || auto)
+	discover := discoverEmbeddedImage(input)
 	version := info.Version
 	var digest string
 	if discover {
@@ -50,6 +54,15 @@ func runEmbeddedBuild(ctx context.Context, input Input, cfg config.Config, info 
 		next, err := semver.StrictNewVersion(selected.Version)
 		if err != nil || next.LessThan(current) {
 			return Result{}, actionError(CodeVersionDowngradeBlocked, "refusing an older embedded image", err)
+		}
+		if reviewVersion != "" {
+			pending, err := semver.StrictNewVersion(reviewVersion)
+			if err != nil {
+				return Result{}, actionError(CodeConfigInvalid, "invalid official review version for embedded image comparison", err)
+			}
+			if !pending.LessThan(next) {
+				return pausedOfficialReviewResult(input, OperationBuild, reviewVersion, info, cfg, deps, deps.Logger, "automatic direct publication paused because official review covers the selected candidate")
+			}
 		}
 		version, digest = selected.Version, selected.Candidate.Digest
 	} else {
