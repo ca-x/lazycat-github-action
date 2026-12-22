@@ -23,18 +23,20 @@ const (
 )
 
 type Info struct {
-	Root         string `json:"root"`
-	BuildConfig  string `json:"buildConfig"`
-	PackageFile  string `json:"packageFile"`
-	ManifestFile string `json:"manifestFile"`
-	Output       string `json:"output"`
-	PackageID    string `json:"packageId"`
-	Version      string `json:"version"`
-	Name         string `json:"name"`
-	Homepage     string `json:"homepage"`
-	License      string `json:"license"`
-	Description  string `json:"description"`
-	Kind         Kind   `json:"kind"`
+	ImageConfig  any      `json:"-"`
+	ImageRefs    []string `json:"-"`
+	Root         string   `json:"root"`
+	BuildConfig  string   `json:"buildConfig"`
+	PackageFile  string   `json:"packageFile"`
+	ManifestFile string   `json:"manifestFile"`
+	Output       string   `json:"output"`
+	PackageID    string   `json:"packageId"`
+	Version      string   `json:"version"`
+	Name         string   `json:"name"`
+	Homepage     string   `json:"homepage"`
+	License      string   `json:"license"`
+	Description  string   `json:"description"`
+	Kind         Kind     `json:"kind"`
 }
 
 func Inspect(ctx context.Context, cfg config.Project) (Info, error) {
@@ -136,7 +138,13 @@ func Inspect(ctx context.Context, cfg config.Project) (Info, error) {
 		kind = KindExec
 	}
 
+	refs := []string{typed.Application.Image}
+	for _, service := range typed.Services {
+		refs = append(refs, service.Image)
+	}
 	return Info{
+		ImageConfig:  loaded.Config.Images,
+		ImageRefs:    refs,
 		Root:         root,
 		BuildConfig:  loaded.Path,
 		PackageFile:  packageFile,

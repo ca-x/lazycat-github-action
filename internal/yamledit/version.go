@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/ca-x/lazycat-github-action/internal/appversion"
+	"github.com/ca-x/lazycat-github-action/internal/atomicfile"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -82,7 +82,7 @@ func setPackageField(filename, field, value string) (Change, error) {
 	if encodeErr != nil || closeErr != nil {
 		return Change{}, fmt.Errorf("encode package file %q: %w", filename, errors.Join(encodeErr, closeErr))
 	}
-	if err := atomicReplace(filename, encoded.Bytes(), info.Mode().Perm()); err != nil {
+	if err := atomicfile.Replace(filename, encoded.Bytes(), info.Mode().Perm()); err != nil {
 		return Change{}, err
 	}
 	return Change{Changed: true, Old: old, New: value}, nil
@@ -113,37 +113,4 @@ func insertNodes(nodes []*yaml.Node, index int, values ...*yaml.Node) []*yaml.No
 	copy(nodes[index+len(values):], nodes[index:len(nodes)-len(values)])
 	copy(nodes[index:index+len(values)], values)
 	return nodes
-}
-
-func atomicReplace(filename string, data []byte, mode os.FileMode) (resultErr error) {
-	directory := filepath.Dir(filename)
-	temporary, err := os.CreateTemp(directory, ".package-*.yml")
-	if err != nil {
-		return fmt.Errorf("create temporary package file for %q: %w", filename, err)
-	}
-	temporaryName := temporary.Name()
-	defer func() {
-		if resultErr != nil {
-			_ = os.Remove(temporaryName)
-		}
-	}()
-	if err := temporary.Chmod(mode); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("set temporary package mode for %q: %w", filename, err)
-	}
-	if _, err := temporary.Write(data); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("write temporary package file for %q: %w", filename, err)
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return fmt.Errorf("sync temporary package file for %q: %w", filename, err)
-	}
-	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("close temporary package file for %q: %w", filename, err)
-	}
-	if err := os.Rename(temporaryName, filename); err != nil {
-		return fmt.Errorf("replace package file %q: %w", filename, err)
-	}
-	return nil
 }

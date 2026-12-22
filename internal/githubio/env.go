@@ -168,6 +168,7 @@ func WriteOutputs(writer io.Writer, result action.Result) error {
 		{key: "license-changed", value: strconv.FormatBool(result.LicenseChanged)},
 		{key: "license", value: result.License},
 		{key: "license-file", value: result.LicenseFile},
+		{key: "embedded-dockerfile", value: result.EmbeddedDockerfile},
 	}
 	for index, output := range outputs {
 		delimiter := fmt.Sprintf("lazycat_output_%d", index)

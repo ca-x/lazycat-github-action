@@ -432,8 +432,8 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if strings.Contains(string(data), "vars.") {
 		t.Fatal("composite action metadata must not reference the unsupported vars context")
 	}
-	if got := actionBootstrapVersion(t); got != "v1.4.0" {
-		t.Fatalf("action.yml bootstrap version=%q, want v1.4.0", got)
+	if got := actionBootstrapVersion(t); got != "v1.4.1" {
+		t.Fatalf("action.yml bootstrap version=%q, want v1.4.1", got)
 	}
 }
 
@@ -619,6 +619,34 @@ func TestDirectPublishScriptAdoptsMatchingRemoteUpdate(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "commit="+remoteHead) {
 		t.Fatalf("direct-publish output=%q, want commit=%s", output, remoteHead)
+	}
+}
+
+func TestDirectPublishCommitsEmbeddedPinWithPackage(t *testing.T) {
+	root := t.TempDir()
+	remote, work := filepath.Join(root, "origin.git"), filepath.Join(root, "work")
+	runGit(t, root, "init", "--bare", remote)
+	runGit(t, root, "init", "-b", "main", work)
+	runGit(t, work, "config", "user.name", "Test User")
+	runGit(t, work, "config", "user.email", "test@example.com")
+	for _, file := range []string{"package.yml", "lzc-manifest.yml", "Dockerfile"} {
+		writeTestFile(t, filepath.Join(work, file), "before\n")
+	}
+	runGit(t, work, "add", ".")
+	runGit(t, work, "commit", "-m", "base")
+	runGit(t, work, "remote", "add", "origin", remote)
+	runGit(t, work, "push", "origin", "main")
+	writeTestFile(t, filepath.Join(work, "package.yml"), "after\n")
+	writeTestFile(t, filepath.Join(work, "Dockerfile"), "after\n")
+	writeTestFile(t, filepath.Join(work, "unrelated"), "not staged\n")
+	command := exec.Command("bash", "-c", reusableWorkflowRunScript(t, "Commit direct-publish update"))
+	command.Dir = work
+	command.Env = append(os.Environ(), "VERSION=1.2.3", "PACKAGE_FILE="+filepath.Join(work, "package.yml"), "MANIFEST_FILE="+filepath.Join(work, "lzc-manifest.yml"), "EMBEDDED_DOCKERFILE="+filepath.Join(work, "Dockerfile"), "GITHUB_REF_NAME=main", "GITHUB_OUTPUT="+filepath.Join(root, "out"))
+	if b, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("commit: %v: %s", err, b)
+	}
+	if got := strings.TrimSpace(runGit(t, remote, "diff", "--name-only", "main^", "main")); got != "Dockerfile\npackage.yml" {
+		t.Fatalf("unexpected commit: %s", got)
 	}
 }
 

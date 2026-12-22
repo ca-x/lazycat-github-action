@@ -500,6 +500,7 @@ jobs:
           VERSION: ${{ steps.lazycat.outputs.version }}
           PACKAGE_FILE: ${{ steps.lazycat.outputs.package-file }}
           MANIFEST_FILE: ${{ steps.lazycat.outputs.manifest-file }}
+          EMBEDDED_DOCKERFILE: ${{ steps.lazycat.outputs.embedded-dockerfile }}
         run: |
           set -euo pipefail
           git config user.name github-actions[bot]
@@ -527,6 +528,10 @@ jobs:
             exit 0
           fi
 
+          if [[ -n "${EMBEDDED_DOCKERFILE:-}" ]]; then
+            git --literal-pathspecs ls-files --error-unmatch -- "${EMBEDDED_DOCKERFILE}" >/dev/null
+            git --literal-pathspecs add -- "${EMBEDDED_DOCKERFILE}"
+          fi
           git add -- "${PACKAGE_FILE}" "${MANIFEST_FILE}"
           if ! git diff --cached --quiet; then
             git commit -m "chore: update LazyCat application to ${VERSION} [skip ci]"

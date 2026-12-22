@@ -99,6 +99,7 @@ type Result struct {
 	PackageID             string          `json:"packageId"`
 	PackageFile           string          `json:"packageFile"`
 	ManifestFile          string          `json:"manifestFile"`
+	EmbeddedDockerfile    string          `json:"embeddedDockerfile,omitempty"`
 	Version               string          `json:"version"`
 	Tag                   string          `json:"tag"`
 	Changelog             string          `json:"changelog"`
@@ -178,6 +179,7 @@ func (err *Error) Unwrap() error {
 }
 
 type Dependencies struct {
+	EmbeddedRegistry            embeddedRegistry
 	Host                        platform.Host
 	GitHubRepository            string
 	ResultDir                   string
@@ -241,6 +243,7 @@ func DefaultDependenciesWithEnv(host platform.Host, getenv func(string) string) 
 		EnsureRepoHomepage:          githubrepo.Client{ServerURL: getenv("GITHUB_SERVER_URL"), Repository: getenv("GITHUB_REPOSITORY"), Token: cmp.Or(getenv("GH_REPO_TOKEN"), getenv("GITHUB_TOKEN"))}.EnsureHomepage,
 		Build:                       builder.Build,
 		CheckImages:                 imageFlow.Check,
+		EmbeddedRegistry:            registryClient,
 		WaitingReviewVersion: func(ctx context.Context, packageID string) (string, bool, error) {
 			resolved, err := resolver.Resolve(ctx)
 			if err != nil {
@@ -414,7 +417,11 @@ func Run(ctx context.Context, input Input, dependencies Dependencies) (Result, e
 	var result Result
 	switch operation {
 	case OperationBuild:
-		result, err = runBuild(ctx, input, cfg, info, dependencies)
+		if cfg.Update.VersionSource.EmbeddedImage != "" {
+			result, err = runEmbeddedBuild(ctx, input, cfg, info, dependencies)
+		} else {
+			result, err = runBuild(ctx, input, cfg, info, dependencies, buildOptions{})
+		}
 	case OperationCheck:
 		result, err = runCheck(ctx, input, cfg, info, officialReviewVersion, dependencies)
 	case OperationPublishOfficial, OperationPublishPrivate:
@@ -537,7 +544,12 @@ func runPublish(ctx context.Context, input Input, operation Operation, cfg confi
 	return result, nil
 }
 
-func runBuild(ctx context.Context, input Input, cfg config.Config, info project.Info, dependencies Dependencies) (Result, error) {
+type buildOptions struct {
+	embeddedDockerfile string
+	skipUnchanged      bool
+}
+
+func runBuild(ctx context.Context, input Input, cfg config.Config, info project.Info, dependencies Dependencies, options buildOptions) (Result, error) {
 	if input.Version == "" {
 		input.Version = info.Version
 	}
@@ -549,6 +561,7 @@ func runBuild(ctx context.Context, input Input, cfg config.Config, info project.
 	}
 	result := baseResult(input, dependencies.Host, info, cfg)
 	result.Operation = string(OperationBuild)
+	result.EmbeddedDockerfile = options.embeddedDockerfile
 	var err error
 	result.Changelog, err = resolveChangelog(ctx, input, cfg, info, result, dependencies)
 	if err != nil {
@@ -563,6 +576,12 @@ func runBuild(ctx context.Context, input Input, cfg config.Config, info project.
 	}
 
 	syncLicense(ctx, input, cfg, info, dependencies, &result)
+	if options.skipUnchanged && info.Version == input.Version {
+		if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
+			return Result{}, actionError(CodeBuildFailed, "unable to write unchanged build result", err)
+		}
+		return result, nil
+	}
 	change, err := dependencies.SetVersion(info.PackageFile, input.Version)
 	if err != nil {
 		return Result{}, actionError(CodeConfigInvalid, "unable to update package.yml version", err)
@@ -597,6 +616,9 @@ func runBuild(ctx context.Context, input Input, cfg config.Config, info project.
 	result.TargetPlatform = built.TargetPlatform
 	result.Warnings = built.Warnings
 	if err := writeResult(&result, resultDirectory(dependencies.ResultDir, updated.Root)); err != nil {
+		if options.embeddedDockerfile != "" {
+			rollbackVersion(dependencies, info.PackageFile, change)
+		}
 		return Result{}, actionError(CodeBuildFailed, "unable to write Action result", err)
 	}
 	return result, nil

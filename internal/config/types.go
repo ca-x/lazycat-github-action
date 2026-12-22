@@ -64,9 +64,10 @@ func (update Update) ShouldSyncLicense() bool {
 }
 
 type VersionSource struct {
-	Type  VersionSourceType `yaml:"type"`
-	Image string            `yaml:"image"`
-	Bump  string            `yaml:"bump"`
+	EmbeddedImage string            `yaml:"embedded_image"`
+	Type          VersionSourceType `yaml:"type"`
+	Image         string            `yaml:"image"`
+	Bump          string            `yaml:"bump"`
 }
 
 type Build struct {

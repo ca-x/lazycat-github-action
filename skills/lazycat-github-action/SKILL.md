@@ -351,6 +351,10 @@ Keep `update.sync_license: true` (the default) unless the user disables it. For 
 
 Use the reusable workflow's independent license commit for PR, direct, and Tag/Release default-branch updates. For composite Action workflows, consume `license-changed`, `license`, and `license-file` to commit the license-only package snapshot before staging the final version/image update. Do not combine license changes with a version commit, bump the version solely for a license change, or rebuild an existing Release solely for metadata. See [references/configuration.md](references/configuration.md) for configuration and [references/workflows.md](references/workflows.md) for commit behavior.
 
+## Follow a prebuilt embedded image (v1.4.1+)
+
+Only for a transparent repack, set `update.version_source: {type: git, embedded_image: app}` with the exact referenced `embed:app` alias. Require `strategy: publish`, `allow_downgrade: false`, Docker in both places, `run_buildscript: false`, and a tracked local Dockerfile containing just `FROM registry.example.org/team/app:X.Y.Z@sha256:<target-platform digest>` matching `package.yml`. Keep the alias out of top-level `images`. Branch `auto` on schedule/manual without a version selects stable numeric tags and commits both files after a successful build. Preview with dry-run. Stop on stale tag, same-version digest drift or downgrade. Never infer the app version from a source build or base image.
+
 ## Source-built embedded Docker images
 
 For source-only upstreams, configure `lzc-build.yml.images.<alias>` with `dockerfile` (or `dockerfile-content`), optional `context`, and `builder: local`; reference `embed:<alias>` in the Manifest. Use `update.version_source.type: git`, select Docker in both the Action configuration and reusable workflow, and prepare sources before building. Keep embedded aliases out of the Action's registry-update `images` list. Git `auto` builds on schedule as well as manual/Tag/Release events; it does not discover upstream source versions. Mixed registry checks skip `embed:` targets, and an embedded image cannot drive registry version selection.

@@ -184,6 +184,12 @@ The Action exports a full OCI image, embeds every layer with an empty upstream i
 
 The existing Release and private-store flow works with the embedded LPK and its verified SHA256. Official publication remains explicitly configured and subject to its existing lint/review gates. LPK v2 requires `package.yml.min_os_version: 1.5.0` or higher. See [the Docker source example](examples/docker-embed), which publishes GitHub Releases with both stores disabled; enable the private store and supply its Secrets when needed.
 
+### Follow a pinned upstream image without losing offline installation
+
+For a transparent repack, add `embedded_image: app` alongside `type: git` above. The alias must match `embed:app` and `lzc-build.yml.images.app`. Its tracked local Dockerfile must contain **only** `FROM registry.example.org/team/app:1.2.3@sha256:<64 lowercase hex digits>`; start with the matching `package.yml` version and target-platform digest. This opt-in requires `publish`, Docker, `run_buildscript: false` and no downgrades. Do not enable it for source builds or base images.
+
+Use `operation: auto` on a branch with `schedule` or `workflow_dispatch` and no version override. The Action selects the highest stable `X.Y.Z` tag for the target platform, builds the full embedded LPK, then the reusable workflow commits the package and Dockerfile together. Use `dry-run: true` to preview. Unchanged runs reconcile existing assets; explicit builds, tags and releases verify the exact pin. A stale tag, changed digest for the same version, or downgrade stops publication. `release.github_repository` supplies notes, not version discovery.
+
 ## Deployment parameter validation
 
 The Action validates `lzc-deploy-params.yml`, or the file selected by `deploy_params` in `lzc-build.yml`. Keep installation parameters in this separate file. Supported parameter types are `bool`, `lzc_uid`, `string`, and `secret`. Unsupported types or fields such as `enum` and `options` stop the run.

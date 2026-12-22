@@ -184,6 +184,12 @@ Action 直接导出完整 OCI 镜像，将全部 layer 内嵌，`images.lock` �
 
 内嵌 LPK 沿用已有 GitHub Release、SHA256 校验和私有商店发布流程。官方发布仍需显式配置，并遵守已有 lint/审核检查。LPK v2 需要 `package.yml.min_os_version: 1.5.0` 或更高版本。[完整示例](examples/docker-embed) 默认仅发布 GitHub Release，两个商店均关闭；需要社区发布时启用私有商店并配置 Secrets。
 
+### 跟随上游镜像并保留离线安装
+
+若只是将现成镜像原样内嵌，在上例 `type: git` 同级增加 `embedded_image: app`。别名须对应 `embed:app` 和 `lzc-build.yml.images.app`。已跟踪的本地 Dockerfile 只能有一行 `FROM registry.example.org/team/app:1.2.3@sha256:<64 位小写十六进制>`，初始版本须与 `package.yml` 相同，摘要使用目标平台的镜像摘要。须使用 `publish`、Docker、`run_buildscript: false` 且禁止降级。不要用于源码构建或基础镜像。
+
+在分支上通过 `schedule` 或 `workflow_dispatch` 运行 `operation: auto`，不指定版本。Action 选取目标平台最高的稳定 `X.Y.Z` 标签，构建完整内嵌 LPK 后，复用工作流一起提交包版本和 Dockerfile。可用 `dry-run: true` 预览。无更新时复用已有 Release 附件进行商店补偿。显式构建、Tag、Release 只校验指定版本；版本不一致、同版本摘要变化或降级时停止。`release.github_repository` 仅提供发行说明，不用于发现版本。
+
 ## 部署参数校验
 
 Action 默认校验 `lzc-deploy-params.yml`，或 `lzc-build.yml` 中 `deploy_params` 指定的文件。部署参数应放在这个独立文件中。支持的参数类型只有 `bool`、`lzc_uid`、`string` 和 `secret`；`enum`、`options` 等未定义类型或字段会直接阻断运行。

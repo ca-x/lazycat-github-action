@@ -313,6 +313,12 @@ func validate(value Config) error {
 			return fmt.Errorf("official store requires lazycat delivery for image %q", image.ID)
 		}
 	}
+	if alias := value.Update.VersionSource.EmbeddedImage; alias != "" {
+		_, docker := toolchains["docker"]
+		if !imageIDPattern.MatchString(alias) || value.Update.VersionSource.Type != VersionSourceGit || value.Update.Strategy != StrategyPublish || !docker || value.Build.ShouldRunBuildScript() || value.Update.AllowDowngrade {
+			return errors.New("embedded_image requires a local image alias, type=git, strategy=publish, docker, run_buildscript=false and allow_downgrade=false")
+		}
+	}
 	switch value.Update.VersionSource.Type {
 	case VersionSourceGit:
 		if value.Update.VersionSource.Image != "" {
