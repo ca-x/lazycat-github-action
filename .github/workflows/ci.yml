@@ -123,16 +123,36 @@ jobs:
           CGO_ENABLED: "0"
         run: go build -o dist/lazycat-action ./cmd/lazycat-action
 
-      - name: Build fixture through composite Action manifest
-        id: fixture-action
+      - name: Plan fixture through composite Action manifest
+        id: fixture-plan
         uses: ./
         env:
           LAZYCAT_ACTION_BINARY: ${{ github.workspace }}/dist/lazycat-action
+          LAZYCAT_DEFER_BUILD: "true"
           SOURCE_DATE_EPOCH: "1783641600"
         with:
           operation: build
           config: testdata/static-app/.github/lazycat-action-ci.yml
           version: v1.2.3
+
+      - name: Verify build was deferred
+        env:
+          PLAN_DIGEST: ${{ steps.fixture-plan.outputs.plan-digest }}
+        run: |
+          test "${#PLAN_DIGEST}" -eq 64
+          test ! -e testdata/static-app/dist/app.lpk
+
+      - name: Build fixture through composite Action manifest
+        id: fixture-action
+        uses: ./
+        env:
+          LAZYCAT_ACTION_BINARY: ${{ github.workspace }}/dist/lazycat-action
+          LAZYCAT_RESUME_DIGEST: ${{ steps.fixture-plan.outputs.plan-digest }}
+          SOURCE_DATE_EPOCH: "1783641600"
+        with:
+          operation: build
+          config: testdata/static-app/.github/lazycat-action-ci.yml
+          version: ${{ steps.fixture-plan.outputs.version }}
 
       - name: Verify composite fixture
         env:

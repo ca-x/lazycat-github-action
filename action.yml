@@ -7,12 +7,16 @@ branding:
   color: orange
 
 inputs:
+  language:
+    description: Summary and troubleshooting hints (en or zh-CN).
+    required: false
+    default: ""
   operation:
     description: auto, check, build, publish-official, or publish-private; Git-source check builds; check rejects tag and release events.
     required: false
     default: auto
   config:
-    description: Path to the LazyCat Action configuration file.
+    description: Path to the Action config, or ":source" for image-free static/Exec projects.
     required: false
     default: .github/lazycat-action.yml
   image-id:
@@ -73,6 +77,9 @@ inputs:
     default: ""
 
 outputs:
+  plan-digest:
+    description: Internal build handoff for the reusable workflow.
+    value: ${{ steps.run.outputs['plan-digest'] }}
   changelog:
     description: Resolved source Markdown; stores apply release.store_changelog_format at submission.
     value: ${{ steps.run.outputs.changelog }}
@@ -165,10 +172,13 @@ runs:
       id: run
       shell: bash
       env:
-        LAZYCAT_ACTION_VERSION: v1.4.2
+        LAZYCAT_ACTION_VERSION: v1.5.0
         GITHUB_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
         GH_REPO_TOKEN: ${{ env.GH_REPO_TOKEN }}
         GH_RELEASE_TOKEN: ${{ env.GH_RELEASE_TOKEN }}
+        LAZYCAT_LANGUAGE: ${{ inputs.language || env.LAZYCAT_LANGUAGE }}
+        LAZYCAT_DEFER_BUILD: ${{ env.LAZYCAT_DEFER_BUILD }}
+        LAZYCAT_RESUME_DIGEST: ${{ env.LAZYCAT_RESUME_DIGEST }}
         INPUT_OPERATION: ${{ inputs.operation }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_IMAGE_ID: ${{ inputs['image-id'] }}

@@ -96,6 +96,29 @@ type Flow struct {
 	Logger        *slog.Logger
 }
 
+// ValidateTargets checks the same application/service paths as Check without
+// contacting the registry or resolving delivery credentials.
+func ValidateTargets(filename string, images []config.Image) error {
+	_, err := (Flow{}).readTargets(filename, images)
+	return err
+}
+
+func (flow Flow) readTargets(filename string, selected []config.Image) ([]manifestedit.Current, error) {
+	readManifest := flow.ReadManifest
+	if readManifest == nil {
+		readManifest = manifestedit.Read
+	}
+	targets := make([]manifestedit.Target, 0, len(selected))
+	for _, image := range selected {
+		targets = append(targets, imageTarget(image))
+	}
+	currentValues, err := readManifest(filename, targets)
+	if err != nil {
+		return nil, fmt.Errorf("validate manifest image targets: %w", err)
+	}
+	return currentValues, nil
+}
+
 func (flow Flow) Check(ctx context.Context, request Request) (Result, error) {
 	if ctx == nil {
 		return Result{}, errors.New("image check context is required")
@@ -116,21 +139,13 @@ func (flow Flow) Check(ctx context.Context, request Request) (Result, error) {
 	}
 	target := request.Config.Project.Target()
 	logger.Info("Docker image update started", "images", len(selected), "dry_run", request.DryRun, "target", target.Platform())
-	readManifest := flow.ReadManifest
-	if readManifest == nil {
-		readManifest = manifestedit.Read
-	}
 	applyManifest := flow.ApplyManifest
 	if applyManifest == nil {
 		applyManifest = manifestedit.Apply
 	}
-	targets := make([]manifestedit.Target, 0, len(selected))
-	for _, image := range selected {
-		targets = append(targets, imageTarget(image))
-	}
-	currentValues, err := readManifest(request.Project.ManifestFile, targets)
+	currentValues, err := flow.readTargets(request.Project.ManifestFile, selected)
 	if err != nil {
-		return Result{}, fmt.Errorf("validate manifest image targets: %w", err)
+		return Result{}, err
 	}
 	currentByID := make(map[string]manifestedit.Current, len(currentValues))
 	for _, current := range currentValues {
@@ -166,29 +181,27 @@ func (flow Flow) Check(ctx context.Context, request Request) (Result, error) {
 
 	result := Result{Version: request.Project.Version, Images: make([]ImageResult, 0, len(selected))}
 	updates := make([]manifestedit.Update, 0, len(selected))
+	// The platform is fixed for this check. Cache only the selected candidate,
+	// never per-service digest comparisons, delivery or manifest changes.
+	type query struct {
+		image   config.Image
+		mutable bool
+	}
+	selections := make(map[query]versioning.Selection)
 	for _, image := range selected {
-		logger.Info("querying Docker image versions", "image_id", image.ID, "source", image.Source, "channel", image.Channel, "sort", image.Sort)
-		rule, filter, err := imageRule(image)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return Result{}, err
 		}
-		candidates, err := flow.Registry.CandidatesForTarget(ctx, image.Source, target, filter)
-		if err != nil {
-			if errors.Is(err, registry.ErrPlatformNotFound) {
-				return Result{}, fmt.Errorf("%w: inspect %q: %v", ErrPlatformNotFound, image.ID, err)
-			}
-			return Result{}, fmt.Errorf("inspect image %q: %w", image.ID, err)
-		}
-		logger.Info("Docker image versions received", "image_id", image.ID, "candidates", len(candidates))
 		mutable := request.Config.Update.VersionSource.Type == config.VersionSourceImage && request.Config.Update.VersionSource.Image == image.ID && request.Config.Update.VersionSource.Bump == "patch"
-		var selection versioning.Selection
-		if mutable {
-			selection, err = versioning.SelectMutable(rule, candidates)
-		} else {
-			selection, err = versioning.Select(rule, candidates)
-		}
-		if err != nil {
-			return Result{}, fmt.Errorf("%w for %q: %v", ErrVersionNotFound, image.ID, err)
+		key := query{image, mutable}
+		key.image.ID, key.image.Service, key.image.Target, key.image.Delivery = "", "", "", config.Delivery{}
+		selection, found := selections[key]
+		if !found {
+			selection, err = flow.discover(ctx, logger, image, target, mutable)
+			if err != nil {
+				return Result{}, err
+			}
+			selections[key] = selection
 		}
 		logger.Info("Docker image version selected", "image_id", image.ID, "tag", selection.Candidate.Tag, "version", selection.Version, "digest", selection.Candidate.Digest, "platform", target.Platform())
 		current := currentByID[image.ID]
@@ -364,8 +377,35 @@ func (flow Flow) Check(ctx context.Context, request Request) (Result, error) {
 			return Result{}, errors.New("manifest editor returned an incomplete change set")
 		}
 	}
-	logger.Info("Docker image update completed", "changed", result.Changed, "version", result.Version, "images", len(result.Images))
+	logger.Info("Docker image update completed", "changed", result.Changed, "version", result.Version, "images", len(result.Images), "queries", len(selections))
 	return result, nil
+}
+
+func (flow Flow) discover(ctx context.Context, logger *slog.Logger, image config.Image, target platform.Target, mutable bool) (versioning.Selection, error) {
+	logger.Info("querying Docker image versions", "image_id", image.ID, "source", image.Source, "channel", image.Channel, "sort", image.Sort)
+	rule, filter, err := imageRule(image)
+	if err != nil {
+		return versioning.Selection{}, err
+	}
+	candidates, err := flow.Registry.CandidatesForTarget(ctx, image.Source, target, filter)
+	if err != nil {
+		if errors.Is(err, registry.ErrPlatformNotFound) {
+			return versioning.Selection{}, fmt.Errorf("%w: inspect %q: %v", ErrPlatformNotFound, image.ID, err)
+		}
+		return versioning.Selection{}, fmt.Errorf("inspect image %q: %w", image.ID, err)
+	}
+	logger.Info("Docker image versions received", "image_id", image.ID, "candidates", len(candidates))
+
+	var selection versioning.Selection
+	if mutable {
+		selection, err = versioning.SelectMutable(rule, candidates)
+	} else {
+		selection, err = versioning.Select(rule, candidates)
+	}
+	if err != nil {
+		return versioning.Selection{}, fmt.Errorf("%w for %q: %v", ErrVersionNotFound, image.ID, err)
+	}
+	return selection, nil
 }
 
 func prioritizeImage(images []config.Image, id string) []config.Image {

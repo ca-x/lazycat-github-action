@@ -11,6 +11,7 @@ import (
 
 	"github.com/ca-x/lazycat-github-action/internal/action"
 	"github.com/ca-x/lazycat-github-action/internal/appversion"
+	"github.com/ca-x/lazycat-github-action/internal/config"
 )
 
 const maxEventBytes = 1 << 20
@@ -20,6 +21,8 @@ func ReadInput(getenv func(string) string) (action.Input, error) {
 		return action.Input{}, errors.New("environment lookup is required")
 	}
 	input := action.Input{
+		DeferBuild:            getenv("LAZYCAT_DEFER_BUILD") == "true",
+		ResumeDigest:          getenv("LAZYCAT_RESUME_DIGEST"),
 		Operation:             action.Operation(strings.ToLower(strings.TrimSpace(getenv("INPUT_OPERATION")))),
 		ConfigPath:            strings.TrimSpace(getenv("INPUT_CONFIG")),
 		ImageID:               strings.TrimSpace(getenv("INPUT_IMAGE_ID")),
@@ -41,7 +44,7 @@ func ReadInput(getenv func(string) string) (action.Input, error) {
 		input.Operation = action.OperationAuto
 	}
 	if input.ConfigPath == "" {
-		input.ConfigPath = ".github/lazycat-action.yml"
+		input.ConfigPath = config.DefaultPath
 	}
 
 	dryRun := strings.TrimSpace(getenv("INPUT_DRY_RUN"))
@@ -169,6 +172,7 @@ func WriteOutputs(writer io.Writer, result action.Result) error {
 		{key: "license", value: result.License},
 		{key: "license-file", value: result.LicenseFile},
 		{key: "embedded-dockerfile", value: result.EmbeddedDockerfile},
+		{key: "plan-digest", value: result.PlanDigest},
 	}
 	for index, output := range outputs {
 		delimiter := fmt.Sprintf("lazycat_output_%d", index)
@@ -189,14 +193,6 @@ func containsLine(value, target string) bool {
 		}
 	}
 	return false
-}
-
-func WriteStepSummary(writer io.Writer, result action.Result) error {
-	if writer == nil {
-		return errors.New("step summary writer is required")
-	}
-	_, err := fmt.Fprintf(writer, "## LazyCat Action\n\n- Action host: `linux/%s`\n- LazyCat target: `%s`\n- Package: `%s`\n- Version: `%s`\n- Channel: `%s`\n- Update strategy: `%s`\n- Changed: `%t`\n- Official review pending: `%t`\n- Official review version: `%s`\n- LPK: `%s`\n", result.RunnerArch, result.TargetPlatform, result.PackageID, result.Version, result.Channel, result.UpdateStrategy, result.Changed, result.OfficialReviewPending, result.OfficialReviewVersion, result.LPKPath)
-	return err
 }
 
 type releaseEvent struct {

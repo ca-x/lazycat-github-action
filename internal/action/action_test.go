@@ -1196,3 +1196,33 @@ func gitConfig() config.Config {
 		Build:   config.Build{RunBuildScript: &enabled},
 	}
 }
+
+func TestDeferredImageCheckBuildsOnceWithoutReselecting(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../testdata/image-app")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	deps := action.DefaultDependencies(platform.Host{OS: "linux", Arch: "amd64"})
+	deps.LookupLicense = nil
+	checks, builds := 0, 0
+	deps.CheckImages = func(context.Context, imageflow.Request) (imageflow.Result, error) {
+		checks++
+		return imageflow.Result{Changed: true, Version: "2.0.0", Channel: "stable", Images: []imageflow.ImageResult{{ID: "web", Tag: "v2.0.0", Copied: true}}}, nil
+	}
+	deps.Build = func(_ context.Context, req actionbuild.Request) (actionbuild.Result, error) {
+		builds++
+		if req.Project.Version != "2.0.0" || req.Channel != "stable" || req.Tag != "v2.0.0" {
+			t.Fatalf("unexpected build: %+v", req)
+		}
+		return actionbuild.Result{PackageID: req.Project.PackageID, TargetPlatform: "linux/amd64", Path: req.Project.Output}, nil
+	}
+	plan, err := action.Run(t.Context(), action.Input{EventName: "schedule", DeferBuild: true}, deps)
+	if err != nil || !plan.BuildRequired || plan.PlanDigest == "" || builds != 0 {
+		t.Fatalf("plan=%+v err=%v", plan, err)
+	}
+	built, err := action.Run(t.Context(), action.Input{EventName: "schedule", ResumeDigest: plan.PlanDigest, Version: plan.Version, Operation: action.OperationBuild}, deps)
+	if err != nil || checks != 1 || builds != 1 || built.Operation != "check" || !built.Changed || !reflect.DeepEqual(built.ImageResults, plan.ImageResults) || built.PreviousVersion != "1.0.0" || built.LPKPath == "" {
+		t.Fatalf("checks=%d builds=%d result=%+v err=%v", checks, builds, built, err)
+	}
+}

@@ -6,11 +6,52 @@
 
 The Action uses [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc-toolkit-go) `v0.6.0`. Its compatibility baseline is `@lazycatcloud/lzc-cli` `2.0.9`.
 
-Current scope:
+## Start with your project
 
-- Milestone 1: static Web and Exec builds, LPK validation, SHA256, amd64 and arm64 Action binaries.
-- Milestone 2: stable, beta, date, nightly, and custom OCI checks; LazyCat, CNB, direct, and mirror delivery; pull requests; Artifacts; tags; Releases; Release Assets.
-- Milestone 3: LazyCat official developer-platform submission, MiaoMiao private-store submission, complete source-build examples, and the repository Agent Skill.
+| Goal | Start here |
+| --- | --- |
+| Package a static site or Exec app | [Static](examples/typescript-static) · [Go](examples/go-exec) · [Rust](examples/rust-exec) · [TypeScript Exec](examples/typescript-exec) |
+| Track a Docker image | [Stable tags](examples/docker-stable-lazycat) · [Mirror](examples/docker-mirror) · [Embedded images](examples/docker-embed) |
+| Automate delivery | [Pull requests and Releases](#pull-request-and-release-workflows) · [Stores](examples/stores) |
+
+### Preview locally before running CI
+
+Download and extract the Linux archive for your architecture from [v1.5.0](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.0) and set `cli` to the absolute path of the executable. Alternatively, build from source with Go 1.25+:
+
+```bash
+# In this repository
+cli="$(mktemp -d)/lazycat-action"
+go build -o "$cli" ./cmd/lazycat-action
+
+# Change to your application's root. Or try the bundled fixture:
+cd testdata/static-app
+"$cli" doctor
+"$cli" plan
+```
+
+`doctor` checks the configuration, project files, version and presence of declared tools offline. `plan` previews a manual `auto` run. It can query registries or GitHub, but does not edit the project, copy images, run builds or submit to stores. Add `--lang zh-CN` to a command or set `LAZYCAT_LANGUAGE=zh-CN` for Chinese summaries and hints. Use `"$cli" explain BUILD_FAILED` to look up a recovery step.
+
+**No Action configuration yet?** For static/Exec projects without images, use `"$cli" doctor --config :source` and `"$cli" plan --config :source`. This selects Git versions, `pull`, `linux/amd64` and `dist/application.lpk`, with license/homepage sync and Release cleanup disabled. `"$cli" init` saves these defaults to `.github/lazycat-action.yml` without overwriting an existing file. Missing files never silently activate defaults. For services, Docker images, different paths or publication policies, use an explicit config from the examples above.
+
+**Ready to package?** `"$cli" build` builds and verifies the current checkout, **not** the changes shown by an image plan. It can run project scripts; use only trusted repositories. It does not create a GitHub Release or submit to stores. Use `--config PATH` for a different config or `--config :source` without `init`.
+
+### Preview on GitHub
+
+As of `v1.5.0`, `@v1` supports `:source`, `language` and deferred builds. For a configured project, a manual preview needs no store secrets:
+
+```yaml
+on: workflow_dispatch
+jobs:
+  preview:
+    uses: ca-x/lazycat-github-action/.github/workflows/lazycat.yml@v1
+    with:
+      dry-run: true
+      keep-alive: false
+      # config: ':source'   # Only for image-free static/Exec projects
+      # language: zh-CN
+```
+
+Read the step summary for the outcome, version, target and next action. `dry-run` is the no-write switch: `pull` alone does not prevent Releases on tags or default-branch pushes. With dry-run **off**, the workflow may update files and deliver images before installing build tools. It installs requested Go, Node, Rust or Docker tooling only for a planned build or a missing Release artifact. The build verifies the saved selection and packaging metadata before resuming. A direct composite step still expects its caller to prepare the tools.
 
 ## Choose the interface
 
@@ -1070,7 +1111,7 @@ Example `image-results` item:
 }
 ```
 
-`.lazycat-action/result.json` contains the complete secret-free result. Tokens, passwords, cookies, and authorization headers are not written to outputs or summaries.
+Normal runs write `.lazycat-action/result.json`. Action dry runs return `result-file` in a private temporary directory on the runner; local `plan` writes no result file. Tokens, passwords, cookies, and authorization headers are not written to outputs or summaries.
 
 Example `store-results`:
 
@@ -1120,6 +1161,6 @@ with:
   dry-run: true
 ```
 
-Dry run selects versions and reports planned references without copying images, editing files, running the buildscript, creating a PR, or creating a Release.
+Dry run selects versions and reports planned references without copying images, editing project files, running the buildscript, creating a PR, or creating a Release.
 
 See the [design specification](docs/superpowers/specs/2026-07-10-lazycat-github-action-design.md) for the complete target behavior.

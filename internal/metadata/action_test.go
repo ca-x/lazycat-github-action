@@ -77,7 +77,7 @@ func TestReusableWorkflowContractAndActionRefs(t *testing.T) {
 	if keepAlive["type"] != "boolean" || keepAlive["default"] != true {
 		t.Fatalf("keep-alive must be a boolean input enabled by default: %#v", keepAlive)
 	}
-	for _, name := range []string{"config", "operation", "runner", "image-id", "version", "dry-run", "changelog", "changelog-template", "release-repository", "release-target-commitish", "toolchains", "go-version", "node-version", "rust-toolchain", "node-package-manager", "enable-qemu", "cnb-repo-slug", "cnb-docker-registry", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
+	for _, name := range []string{"language", "config", "operation", "runner", "image-id", "version", "dry-run", "changelog", "changelog-template", "release-repository", "release-target-commitish", "toolchains", "go-version", "node-version", "rust-toolchain", "node-package-manager", "enable-qemu", "cnb-repo-slug", "cnb-docker-registry", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
 		if _, found := inputs[name]; !found {
 			t.Fatalf("missing workflow input %q", name)
 		}
@@ -395,7 +395,7 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	for _, input := range []string{"operation", "config", "image-id", "version", "changelog", "changelog-template", "release-repository", "lpk-path", "download-url", "sha256", "dry-run", "cnb-repo-slug", "cnb-docker-registry", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
+	for _, input := range []string{"language", "operation", "config", "image-id", "version", "changelog", "changelog-template", "release-repository", "lpk-path", "download-url", "sha256", "dry-run", "cnb-repo-slug", "cnb-docker-registry", "docker-mirror", "ghcr-mirror", "registry-mirrors"} {
 		if _, exists := document.Inputs[input]; !exists {
 			t.Fatalf("missing input %q", input)
 		}
@@ -403,7 +403,7 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if _, exists := document.Inputs["private-group-codes"]; exists {
 		t.Fatal("private group codes must be a secret/environment variable, not an Action input")
 	}
-	for _, output := range []string{"operation", "changed", "package-id", "package-file", "manifest-file", "version", "tag", "changelog", "lpk-path", "sha256", "download-url", "image-results", "store-results", "official-store-enabled", "official-review-pending", "official-review-version", "private-store-enabled", "update-strategy", "channel", "result-file", "runner-arch", "target-platform"} {
+	for _, output := range []string{"plan-digest", "operation", "changed", "package-id", "package-file", "manifest-file", "version", "tag", "changelog", "lpk-path", "sha256", "download-url", "image-results", "store-results", "official-store-enabled", "official-review-pending", "official-review-version", "private-store-enabled", "update-strategy", "channel", "result-file", "runner-arch", "target-platform"} {
 		if _, exists := document.Outputs[output]; !exists {
 			t.Fatalf("missing output %q", output)
 		}
@@ -415,6 +415,9 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 		t.Fatalf("runs.steps=%d", len(document.Runs.Steps))
 	}
 	for name, want := range map[string]string{
+		"LAZYCAT_LANGUAGE":              "${{ inputs.language || env.LAZYCAT_LANGUAGE }}",
+		"LAZYCAT_DEFER_BUILD":           "${{ env.LAZYCAT_DEFER_BUILD }}",
+		"LAZYCAT_RESUME_DIGEST":         "${{ env.LAZYCAT_RESUME_DIGEST }}",
 		"INPUT_RELEASE_REPOSITORY":      "${{ inputs['release-repository'] }}",
 		"GH_RELEASE_TOKEN":              "${{ env.GH_RELEASE_TOKEN }}",
 		"LAZYCAT_GUARD_OFFICIAL_REVIEW": "${{ env.LAZYCAT_GUARD_OFFICIAL_REVIEW }}",
@@ -432,8 +435,8 @@ func TestActionMetadataExposesStableContract(t *testing.T) {
 	if strings.Contains(string(data), "vars.") {
 		t.Fatal("composite action metadata must not reference the unsupported vars context")
 	}
-	if got := actionBootstrapVersion(t); got != "v1.4.2" {
-		t.Fatalf("action.yml bootstrap version=%q, want v1.4.2", got)
+	if got := actionBootstrapVersion(t); got != "v1.5.0" {
+		t.Fatalf("action.yml bootstrap version=%q, want v1.5.0", got)
 	}
 }
 
@@ -468,7 +471,7 @@ func TestReusableWorkflowRecoversMissingReleaseForUnchangedPublish(t *testing.T)
 		"PACKAGE_ID: ${{ steps.lazycat.outputs.package-id }}",
 		"VERSIONED_RELEASE_ASSET: ${{ inputs.versioned-release-asset }}",
 		"const expectedAssetName = `${packageId}-v${version}.lpk`;",
-		"- name: Build missing Release artifact",
+		"- name: Build planned LPK or recover missing Release artifact",
 		"id: recovery-build",
 		"operation: build",
 		"version: ${{ steps.lazycat.outputs.version }}",

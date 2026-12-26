@@ -6,11 +6,53 @@
 
 Action 使用 [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc-toolkit-go) `v0.6.0`，兼容基线是 `@lazycatcloud/lzc-cli` `2.0.9`。
 
-当前交付范围：
+## 按项目选择起点
 
-- Milestone 1：静态 Web 和 Exec 构建、LPK 校验、SHA256、amd64 和 arm64 Action 二进制。
-- Milestone 2：stable、beta、date、nightly 和 custom OCI 检查；LazyCat、CNB、direct 和 mirror 镜像交付；Pull Request；Artifact；tag；Release；Release Asset。
-- Milestone 3：懒猫官方开发者平台提交、喵喵私有商店提交、完整源码构建示例和仓库内 Agent Skill。
+| 想做什么 | 参考示例 |
+| --- | --- |
+| 打包静态网站或 Exec 应用 | [静态网站](examples/typescript-static) · [Go](examples/go-exec) · [Rust](examples/rust-exec) · [TypeScript Exec](examples/typescript-exec) |
+| 跟踪 Docker 镜像 | [稳定版](examples/docker-stable-lazycat) · [镜像加速](examples/docker-mirror) · [内嵌镜像](examples/docker-embed) |
+| 自动交付 | [Pull Request 和 Release](#pull-request-和-release-工作流) · [商店发布](examples/stores) |
+
+### 先在本地预览
+
+从 [v1.5.0 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.0) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
+
+```bash
+# 在本仓库根目录执行
+cli="$(mktemp -d)/lazycat-action"
+go build -o "$cli" ./cmd/lazycat-action
+export LAZYCAT_LANGUAGE=zh-CN
+
+# 切换到你的应用根目录，或用仓库自带的静态项目试跑：
+cd testdata/static-app
+"$cli" doctor
+"$cli" plan
+```
+
+`doctor` 离线检查配置、项目文件、版本和已声明工具是否可用。`plan` 模拟手动触发 `auto`，可能查询 Registry 或 GitHub，但不修改项目、不复制镜像、不构建、不提交商店。也可单次指定 `--lang zh-CN` 切换摘要和排错建议。遇到报错可用 `"$cli" explain BUILD_FAILED` 查询处理方法。
+
+**还没有 Action 配置？** 无镜像的静态或 Exec 项目可运行 `"$cli" doctor --config :source` 和 `"$cli" plan --config :source`。默认使用 Git 版本源、`pull`、`linux/amd64` 和 `dist/application.lpk`，关闭许可、主页同步和 Release 清理。`"$cli" init` 可将这些默认值写入 `.github/lazycat-action.yml`，不会覆盖已有文件。配置缺失时不会自动启用默认值。含服务、Docker 镜像、自定义路径或发布策略时，请参考上表显式配置。
+
+**准备打包？** `"$cli" build` 构建并校验当前项目，**不会应用镜像预览中的更新**。它可能执行项目脚本，请只在可信仓库中运行。它不创建 GitHub Release，也不提交商店。可用 `--config PATH` 指定配置文件，或用 `--config :source` 跳过初始化。
+
+### 在 GitHub 上预览
+
+从 `v1.5.0` 起，`@v1` 支持 `:source`、`language` 和分阶段构建。已配置的项目可手动预览，无需传入商店密钥：
+
+```yaml
+on: workflow_dispatch
+jobs:
+  preview:
+    uses: ca-x/lazycat-github-action/.github/workflows/lazycat.yml@v1
+    with:
+      dry-run: true
+      keep-alive: false
+      # config: ':source'   # 仅限不含镜像的静态或 Exec 项目
+      language: zh-CN
+```
+
+在步骤摘要查看结果、版本、目标平台和下一步。只预览请使用 `dry-run`：单独设置 `pull` 仍可能在 Tag 或默认分支推送时创建 Release。**关闭预览后**，工作流可能先更新文件和交付镜像，再安装工具链。只有需要构建或补齐 Release 资产时，才安装指定的 Go、Node、Rust 或 Docker 工具。恢复构建前会校验已保存的选版结果和打包元数据。直接使用 Composite Action 时仍由调用方准备工具链。
 
 ## 选择使用方式
 
@@ -1062,7 +1104,7 @@ application:
 }
 ```
 
-完整结果写入 `.lazycat-action/result.json`。token、密码、Cookie 和 Authorization 请求头不会写入 outputs 或 step summary。
+正常运行将完整结果写入 `.lazycat-action/result.json`。Action 预览时，`result-file` 指向 Runner 私有临时目录；本地 `plan` 不写结果文件。token、密码、Cookie 和 Authorization 请求头不会写入 outputs 或 step summary。
 
 `store-results` 示例：
 
@@ -1112,6 +1154,6 @@ with:
   dry-run: true
 ```
 
-Dry run 会选择版本并返回计划中的镜像地址，但不会复制镜像、修改文件、运行 buildscript、创建 PR 或创建 Release。
+Dry run 会选择版本并返回计划中的镜像地址，但不会复制镜像、修改项目文件、运行 buildscript、创建 PR 或创建 Release。
 
 完整目标行为见[设计规格](docs/superpowers/specs/2026-07-10-lazycat-github-action-design.md)。

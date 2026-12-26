@@ -3,6 +3,7 @@ package action
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ca-x/lazycat-github-action/internal/appversion"
+	"github.com/ca-x/lazycat-github-action/internal/atomicfile"
 	actionbuild "github.com/ca-x/lazycat-github-action/internal/build"
 	"github.com/ca-x/lazycat-github-action/internal/config"
 	"github.com/ca-x/lazycat-github-action/internal/delivery"
@@ -63,6 +66,9 @@ const (
 )
 
 type Input struct {
+	DeferBuild   bool
+	ResumeDigest string
+
 	Operation             Operation
 	ConfigPath            string
 	ImageID               string
@@ -91,35 +97,43 @@ type Input struct {
 }
 
 type Result struct {
-	Operation             string          `json:"operation"`
-	LicenseChanged        bool            `json:"licenseChanged"`
-	License               string          `json:"license,omitempty"`
-	LicenseFile           string          `json:"licenseFile,omitempty"`
-	Changed               bool            `json:"changed"`
-	PackageID             string          `json:"packageId"`
-	PackageFile           string          `json:"packageFile"`
-	ManifestFile          string          `json:"manifestFile"`
-	EmbeddedDockerfile    string          `json:"embeddedDockerfile,omitempty"`
-	Version               string          `json:"version"`
-	Tag                   string          `json:"tag"`
-	Changelog             string          `json:"changelog"`
-	LPKPath               string          `json:"lpkPath"`
-	SHA256                string          `json:"sha256"`
-	DownloadURL           string          `json:"downloadUrl,omitempty"`
-	ImageResults          json.RawMessage `json:"imageResults"`
-	StoreResults          json.RawMessage `json:"storeResults"`
-	UpdateStrategy        string          `json:"updateStrategy"`
-	OfficialStoreEnabled  bool            `json:"officialStoreEnabled"`
-	OfficialReviewPending bool            `json:"officialReviewPending"`
-	OfficialReviewVersion string          `json:"officialReviewVersion,omitempty"`
-	PrivateStoreEnabled   bool            `json:"privateStoreEnabled"`
-	ReleaseCleanupEnabled bool            `json:"releaseCleanupEnabled"`
-	ReleaseKeepLatest     int             `json:"releaseKeepLatest"`
-	Channel               string          `json:"channel,omitempty"`
-	ResultFile            string          `json:"resultFile"`
-	RunnerArch            string          `json:"runnerArch"`
-	TargetPlatform        string          `json:"targetPlatform"`
-	Warnings              []lpkgo.Warning `json:"warnings,omitempty"`
+	BuildInputs           string                   `json:"buildInputs,omitempty"`
+	PlanDigest            string                   `json:"-"`
+	BuildRequired         bool                     `json:"buildRequired,omitzero"`
+	DryRun                bool                     `json:"dryRun,omitzero"`
+	ProjectKind           project.Kind             `json:"projectKind,omitempty"`
+	VersionSource         config.VersionSourceType `json:"versionSource,omitempty"`
+	PreviousVersion       string                   `json:"previousVersion,omitempty"`
+	PlannedOutput         string                   `json:"plannedOutput,omitempty"`
+	Operation             string                   `json:"operation"`
+	LicenseChanged        bool                     `json:"licenseChanged"`
+	License               string                   `json:"license,omitempty"`
+	LicenseFile           string                   `json:"licenseFile,omitempty"`
+	Changed               bool                     `json:"changed"`
+	PackageID             string                   `json:"packageId"`
+	PackageFile           string                   `json:"packageFile"`
+	ManifestFile          string                   `json:"manifestFile"`
+	EmbeddedDockerfile    string                   `json:"embeddedDockerfile,omitempty"`
+	Version               string                   `json:"version"`
+	Tag                   string                   `json:"tag"`
+	Changelog             string                   `json:"changelog"`
+	LPKPath               string                   `json:"lpkPath"`
+	SHA256                string                   `json:"sha256"`
+	DownloadURL           string                   `json:"downloadUrl,omitempty"`
+	ImageResults          json.RawMessage          `json:"imageResults"`
+	StoreResults          json.RawMessage          `json:"storeResults"`
+	UpdateStrategy        string                   `json:"updateStrategy"`
+	OfficialStoreEnabled  bool                     `json:"officialStoreEnabled"`
+	OfficialReviewPending bool                     `json:"officialReviewPending"`
+	OfficialReviewVersion string                   `json:"officialReviewVersion,omitempty"`
+	PrivateStoreEnabled   bool                     `json:"privateStoreEnabled"`
+	ReleaseCleanupEnabled bool                     `json:"releaseCleanupEnabled"`
+	ReleaseKeepLatest     int                      `json:"releaseKeepLatest"`
+	Channel               string                   `json:"channel,omitempty"`
+	ResultFile            string                   `json:"resultFile"`
+	RunnerArch            string                   `json:"runnerArch"`
+	TargetPlatform        string                   `json:"targetPlatform"`
+	Warnings              []lpkgo.Warning          `json:"warnings,omitempty"`
 }
 
 type Error struct {
@@ -179,6 +193,7 @@ func (err *Error) Unwrap() error {
 }
 
 type Dependencies struct {
+	DiscardPreview              bool
 	EmbeddedRegistry            embeddedRegistry
 	Host                        platform.Host
 	GitHubRepository            string
@@ -347,45 +362,81 @@ func ResolveOperation(input Input, cfg config.Config) (Operation, error) {
 	}
 }
 
-func Run(ctx context.Context, input Input, dependencies Dependencies) (Result, error) {
+type Plan struct {
+	Config    config.Config
+	Project   project.Info
+	Operation Operation
+}
+
+// Preflight performs the same local checks for doctor and execution. It never
+// contacts registries, edits project files or runs a repository buildscript.
+func Preflight(ctx context.Context, input Input, dependencies Dependencies) (Plan, error) {
 	if ctx == nil {
-		return Result{}, actionError(CodeConfigInvalid, "context is required", nil)
+		return Plan{}, actionError(CodeConfigInvalid, "context is required", nil)
 	}
 	if err := validateDependencies(dependencies); err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "Action dependencies are incomplete", err)
+		return Plan{}, actionError(CodeConfigInvalid, "Action dependencies are incomplete", err)
 	}
 	if input.ConfigPath == "" {
-		input.ConfigPath = ".github/lazycat-action.yml"
+		input.ConfigPath = config.DefaultPath
 	}
 
 	cfg, err := dependencies.LoadConfig(input.ConfigPath)
 	if err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "unable to load Action configuration", err)
+		message := "unable to load Action configuration"
+		if errors.Is(err, os.ErrNotExist) {
+			message = "Action configuration not found"
+		}
+		if path := diagnostic.SafePath(input.ConfigPath); path != "" {
+			message += ": " + strconv.Quote(path)
+		}
+		for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+			if detail := diagnostic.SafeYAMLSyntaxDetail(cause); detail != "" {
+				message += ": " + detail
+				break
+			}
+		}
+		return Plan{}, actionError(CodeConfigInvalid, message, err)
 	}
 	input.ReleaseRepository = strings.TrimSpace(input.ReleaseRepository)
 	if input.ReleaseRepository != "" && releasenotes.Repository(input.ReleaseRepository) != input.ReleaseRepository {
-		return Result{}, actionError(CodeConfigInvalid, "release-repository must be owner/repo", nil)
+		return Plan{}, actionError(CodeConfigInvalid, "release-repository must be owner/repo", nil)
 	}
 	if len(input.Changelog) > releasenotes.MaxChangelogBytes {
-		return Result{}, actionError(CodeConfigInvalid, "release changelog exceeds 64 KiB", nil)
+		return Plan{}, actionError(CodeConfigInvalid, "release changelog exceeds 64 KiB", nil)
 	}
 	if err := releasenotes.ValidateTemplate(changelogTemplate(input, cfg)); err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "invalid release changelog template", err)
-	}
-	requestedOperation := input.Operation
-	if requestedOperation == "" {
-		requestedOperation = OperationAuto
+		return Plan{}, actionError(CodeConfigInvalid, "invalid release changelog template", err)
 	}
 	operation, err := ResolveOperation(input, cfg)
 	if err != nil {
-		return Result{}, actionError(CodeConfigInvalid, err.Error(), err)
+		return Plan{}, actionError(CodeConfigInvalid, err.Error(), err)
 	}
 	if err := validateWorkflowToolchains(input, cfg.Build.Toolchains); err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "workflow toolchains do not match Action configuration", err)
+		return Plan{}, actionError(CodeConfigInvalid, "workflow toolchains do not match Action configuration", err)
 	}
 	info, err := dependencies.Inspect(ctx, cfg.Project)
 	if err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "unable to inspect LazyCat project", err)
+		return Plan{}, actionError(CodeConfigInvalid, "unable to inspect LazyCat project; check package.yml, build config and manifest", err)
+	}
+	if input.ConfigPath == config.AutoPath {
+		if err := info.ValidateSourceDefaults(); err != nil {
+			return Plan{}, actionError(CodeConfigInvalid, err.Error(), err)
+		}
+	}
+	return Plan{Config: cfg, Project: info, Operation: operation}, nil
+}
+
+func Run(ctx context.Context, input Input, dependencies Dependencies) (Result, error) {
+	plan, err := Preflight(ctx, input, dependencies)
+	if err != nil {
+		return Result{}, err
+	}
+	cfg, info, operation := plan.Config, plan.Project, plan.Operation
+	input.ReleaseRepository = strings.TrimSpace(input.ReleaseRepository)
+	requestedOperation := input.Operation
+	if requestedOperation == "" {
+		requestedOperation = OperationAuto
 	}
 	logger := dependencies.Logger
 	if logger == nil {
@@ -416,21 +467,23 @@ func Run(ctx context.Context, input Input, dependencies Dependencies) (Result, e
 		}
 	}
 	var result Result
-	switch operation {
-	case OperationBuild:
+	switch {
+	case input.ResumeDigest != "":
+		result, err = resumeBuild(ctx, input, cfg, info, dependencies)
+	case operation == OperationBuild:
 		if cfg.Update.VersionSource.EmbeddedImage != "" {
 			result, err = runEmbeddedBuild(ctx, input, cfg, info, officialReviewVersion, dependencies)
 		} else {
 			result, err = runBuild(ctx, input, cfg, info, dependencies, buildOptions{})
 		}
-	case OperationCheck:
+	case operation == OperationCheck:
 		result, err = runCheck(ctx, input, cfg, info, officialReviewVersion, dependencies)
-	case OperationPublishOfficial, OperationPublishPrivate:
+	case operation == OperationPublishOfficial || operation == OperationPublishPrivate:
 		return runPublish(ctx, input, operation, cfg, info, dependencies)
 	default:
 		return Result{}, actionError(CodeConfigInvalid, fmt.Sprintf("unsupported operation %q", operation), nil)
 	}
-	if err == nil && !input.DryRun && input.EventName != "pull_request" && input.EventName != "pull_request_target" && !result.OfficialReviewPending && cfg.Update.ShouldSyncHomepage() && info.Homepage != "" && dependencies.EnsureRepoHomepage != nil {
+	if err == nil && !result.BuildRequired && !input.DryRun && input.EventName != "pull_request" && input.EventName != "pull_request_target" && !result.OfficialReviewPending && cfg.Update.ShouldSyncHomepage() && info.Homepage != "" && dependencies.EnsureRepoHomepage != nil {
 		updated, syncErr := dependencies.EnsureRepoHomepage(ctx, info.Homepage)
 		if syncErr != nil {
 			logger.Warn("GitHub repository website synchronization failed; continuing")
@@ -455,7 +508,7 @@ func pausedOfficialReviewResult(input Input, operation Operation, reviewVersion 
 	if logger != nil {
 		logger.Info(message, "package", info.PackageID, "review_version", reviewVersion)
 	}
-	if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
+	if err := dependencies.writeResult(&result, info.Root); err != nil {
 		return Result{}, actionError(CodeStorePublishFailed, "unable to write paused Action result", err)
 	}
 	return result, nil
@@ -541,7 +594,7 @@ func runPublish(ctx context.Context, input Input, operation Operation, cfg confi
 	result.SHA256 = published.Artifact.SHA256
 	result.TargetPlatform = published.Artifact.TargetPlatform
 	result.StoreResults = encodedStores
-	if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
+	if err := dependencies.writeResult(&result, info.Root); err != nil {
 		return Result{}, actionError(CodeStorePublishFailed, "unable to write store publishing result", err)
 	}
 	return result, nil
@@ -556,7 +609,7 @@ func runBuild(ctx context.Context, input Input, cfg config.Config, info project.
 	if input.Version == "" {
 		input.Version = info.Version
 	}
-	if input.Version == "" {
+	if !appversion.IsValid(input.Version) {
 		return Result{}, actionError(CodeVersionNotFound, "a SemVer version is required for build", nil)
 	}
 	if input.Tag == "" {
@@ -572,7 +625,7 @@ func runBuild(ctx context.Context, input Input, cfg config.Config, info project.
 	}
 	result.Changed = info.Version != input.Version
 	if input.DryRun {
-		if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
+		if err := dependencies.writeResult(&result, info.Root); err != nil {
 			return Result{}, actionError(CodeBuildFailed, "unable to write dry-run result", err)
 		}
 		return result, nil
@@ -580,51 +633,12 @@ func runBuild(ctx context.Context, input Input, cfg config.Config, info project.
 
 	syncLicense(ctx, input, cfg, info, dependencies, &result)
 	if options.skipUnchanged && info.Version == input.Version {
-		if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
+		if err := dependencies.writeResult(&result, info.Root); err != nil {
 			return Result{}, actionError(CodeBuildFailed, "unable to write unchanged build result", err)
 		}
 		return result, nil
 	}
-	change, err := dependencies.SetVersion(info.PackageFile, input.Version)
-	if err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "unable to update package.yml version", err)
-	}
-	result.Changed = change.Changed || result.LicenseChanged
-	updated, err := dependencies.Inspect(ctx, cfg.Project)
-	if err != nil {
-		rollbackVersion(dependencies, info.PackageFile, change)
-		return Result{}, actionError(CodeConfigInvalid, "unable to inspect updated LazyCat project", err)
-	}
-	built, err := dependencies.Build(ctx, actionbuild.Request{
-		Project:         updated,
-		Version:         input.Version,
-		Tag:             input.Tag,
-		Channel:         input.Channel,
-		SourceDateEpoch: input.SourceDateEpoch,
-		Official:        cfg.Stores.Official.Enabled,
-		RunBuildScript:  cfg.Build.ShouldRunBuildScript(),
-		Target:          cfg.Project.Target(),
-	})
-	if err != nil {
-		rollbackVersion(dependencies, info.PackageFile, change)
-		return Result{}, actionError(CodeBuildFailed, "LPK build failed", err)
-	}
-	if built.TargetPlatform != cfg.Project.Target().Platform() {
-		rollbackVersion(dependencies, info.PackageFile, change)
-		return Result{}, actionError(CodeLPKInvalid, fmt.Sprintf("LPK target platform %q does not match required %q", built.TargetPlatform, cfg.Project.Target().Platform()), nil)
-	}
-	result.PackageID = built.PackageID
-	result.LPKPath = built.Path
-	result.SHA256 = built.SHA256
-	result.TargetPlatform = built.TargetPlatform
-	result.Warnings = built.Warnings
-	if err := writeResult(&result, resultDirectory(dependencies.ResultDir, updated.Root)); err != nil {
-		if options.embeddedDockerfile != "" {
-			rollbackVersion(dependencies, info.PackageFile, change)
-		}
-		return Result{}, actionError(CodeBuildFailed, "unable to write Action result", err)
-	}
-	return result, nil
+	return prepareBuild(ctx, input, cfg, info, dependencies, result)
 }
 
 func runCheck(ctx context.Context, input Input, cfg config.Config, info project.Info, officialReviewVersion string, dependencies Dependencies) (Result, error) {
@@ -690,47 +704,22 @@ func runCheck(ctx context.Context, input Input, cfg config.Config, info project.
 	// Metadata-only updates do not require an image validation build.
 	imageChanged := checked.Changed || info.Version != checked.Version
 	if input.DryRun || !imageChanged {
-		if err := writeResult(&result, resultDirectory(dependencies.ResultDir, info.Root)); err != nil {
+		if err := dependencies.writeResult(&result, info.Root); err != nil {
 			return Result{}, actionError(CodeBuildFailed, "unable to write image check result", err)
 		}
 		return result, nil
 	}
 
-	change, err := dependencies.SetVersion(info.PackageFile, checked.Version)
-	if err != nil {
-		return Result{}, actionError(CodeConfigInvalid, "unable to update package.yml version", err)
-	}
-	updated, err := dependencies.Inspect(ctx, cfg.Project)
-	if err != nil {
-		rollbackVersion(dependencies, info.PackageFile, change)
-		return Result{}, actionError(CodeConfigInvalid, "unable to inspect image-updated LazyCat project", err)
-	}
-	built, err := dependencies.Build(ctx, actionbuild.Request{
-		Project: updated, Version: checked.Version, Tag: input.Tag, Channel: checked.Channel,
-		SourceDateEpoch: input.SourceDateEpoch, Official: cfg.Stores.Official.Enabled,
-		RunBuildScript: cfg.Build.ShouldRunBuildScript(),
-		Target:         cfg.Project.Target(),
-	})
-	if err != nil {
-		rollbackVersion(dependencies, info.PackageFile, change)
-		return Result{}, actionError(CodeBuildFailed, "LPK validation build failed after image update", err)
-	}
-	if built.TargetPlatform != cfg.Project.Target().Platform() {
-		rollbackVersion(dependencies, info.PackageFile, change)
-		return Result{}, actionError(CodeLPKInvalid, fmt.Sprintf("LPK target platform %q does not match required %q", built.TargetPlatform, cfg.Project.Target().Platform()), nil)
-	}
-	result.PackageID = built.PackageID
-	result.LPKPath = built.Path
-	result.SHA256 = built.SHA256
-	result.Warnings = built.Warnings
-	if err := writeResult(&result, resultDirectory(dependencies.ResultDir, updated.Root)); err != nil {
-		return Result{}, actionError(CodeBuildFailed, "unable to write image update result", err)
-	}
-	return result, nil
+	return prepareBuild(ctx, input, cfg, info, dependencies, result)
 }
 
 func baseResult(input Input, host platform.Host, info project.Info, cfg config.Config) Result {
 	return Result{
+		DryRun:                input.DryRun,
+		ProjectKind:           info.Kind,
+		VersionSource:         cfg.Update.VersionSource.Type,
+		PreviousVersion:       info.Version,
+		PlannedOutput:         cfg.Project.Output,
 		PackageID:             info.PackageID,
 		PackageFile:           info.PackageFile,
 		ManifestFile:          info.ManifestFile,
@@ -833,12 +822,6 @@ func sortedToolchainKinds(toolchains map[string]string) []string {
 	return kinds
 }
 
-func rollbackVersion(dependencies Dependencies, filename string, change yamledit.Change) {
-	if change.Changed && change.Old != "" {
-		_, _ = dependencies.SetVersion(filename, change.Old)
-	}
-}
-
 func resultDirectory(configured, root string) string {
 	if configured != "" {
 		return configured
@@ -846,7 +829,22 @@ func resultDirectory(configured, root string) string {
 	return filepath.Join(root, ".lazycat-action")
 }
 
-func writeResult(result *Result, directory string) (resultErr error) {
+func (deps Dependencies) writeResult(result *Result, root string) error {
+	directory := resultDirectory(deps.ResultDir, root)
+	if result.DryRun {
+		if deps.DiscardPreview {
+			return nil
+		}
+		if deps.ResultDir == "" {
+			dir, err := os.MkdirTemp("", "lazycat-plan-*")
+			if err != nil {
+				return err
+			}
+			// Preserve result-file for subsequent steps, clean up a failed write.
+			defer func() { _ = os.Remove(dir) }()
+			directory = dir
+		}
+	}
 	absolute, err := filepath.Abs(directory)
 	if err != nil {
 		return err
@@ -864,32 +862,10 @@ func writeResult(result *Result, directory string) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(absolute, ".result-*.json")
-	if err != nil {
-		return err
+	if result.BuildRequired {
+		result.PlanDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
-	temporaryName := temporary.Name()
-	defer func() {
-		if resultErr != nil {
-			_ = os.Remove(temporaryName)
-		}
-	}()
-	if err := temporary.Chmod(0o600); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if _, err := temporary.Write(data); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Sync(); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temporaryName, result.ResultFile)
+	return atomicfile.Replace(result.ResultFile, data, 0o600)
 }
 
 func actionError(code, message string, cause error) *Error {

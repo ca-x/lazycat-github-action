@@ -23,6 +23,7 @@ const (
 )
 
 type Info struct {
+	ContentDir   string   `json:"-"`
 	ImageConfig  any      `json:"-"`
 	ImageRefs    []string `json:"-"`
 	Root         string   `json:"root"`
@@ -143,6 +144,7 @@ func Inspect(ctx context.Context, cfg config.Project) (Info, error) {
 		refs = append(refs, service.Image)
 	}
 	return Info{
+		ContentDir:   loaded.Config.ContentDir,
 		ImageConfig:  loaded.Config.Images,
 		ImageRefs:    refs,
 		Root:         root,
@@ -258,4 +260,22 @@ func containsLaunchCommand(value any) bool {
 		}
 	}
 	return false
+}
+
+// ValidateSourceDefaults refuses to guess an image policy or package the LPK itself.
+func (info Info) ValidateSourceDefaults() error {
+	if info.Kind == KindService || info.ImageConfig != nil || strings.Join(info.ImageRefs, "") != "" {
+		return errors.New("images require explicit configuration; choose a version source and image targets")
+	}
+	if info.ContentDir != "" {
+		content, err := beneath(info.Root, info.ContentDir)
+		if err != nil || strings.Contains(info.ContentDir, "$") || strings.Contains(info.ContentDir, "{{") {
+			return errors.New("set an explicit project.output outside the resolved contentdir")
+		}
+		rel, err := filepath.Rel(content, info.Output)
+		if err != nil || filepath.IsLocal(rel) {
+			return errors.New("project.output must be outside contentdir; choose an explicit output path")
+		}
+	}
+	return nil
 }

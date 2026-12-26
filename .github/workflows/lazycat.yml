@@ -3,8 +3,12 @@ name: LazyCat LPK Automation
 on:
   workflow_call:
     inputs:
+      language:
+        description: Summary and troubleshooting hints (en or zh-CN).
+        type: string
+        default: en
       config:
-        description: Path to .github/lazycat-action.yml.
+        description: Path to the Action config, or ":source" for image-free static/Exec projects.
         type: string
         required: false
         default: .github/lazycat-action.yml
@@ -227,8 +231,8 @@ jobs:
       manifest-file: ${{ steps.lazycat.outputs.manifest-file }}
       version: ${{ steps.lazycat.outputs.version }}
       tag: ${{ steps.lazycat.outputs.tag }}
-      lpk-path: ${{ steps.lazycat.outputs.lpk-path }}
-      sha256: ${{ steps.lazycat.outputs.sha256 }}
+      lpk-path: ${{ steps.lazycat.outputs.lpk-path || steps.recovery-build.outputs.lpk-path }}
+      sha256: ${{ steps.lazycat.outputs.sha256 || steps.recovery-build.outputs.sha256 }}
       download-url: ${{ steps.asset-url.outputs.download-url || steps.existing-asset.outputs.download-url }}
       image-results: ${{ steps.lazycat.outputs.image-results }}
       store-results: ${{ steps.store-results.outputs.store-results }}
@@ -245,6 +249,7 @@ jobs:
       runner-arch: ${{ steps.lazycat.outputs.runner-arch }}
       target-platform: ${{ steps.lazycat.outputs.target-platform }}
     env:
+      LAZYCAT_LANGUAGE: ${{ inputs.language }}
       REGISTRY: ${{ secrets.REGISTRY }}
       REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
@@ -334,61 +339,6 @@ jobs:
           echo "value=,${value}," >>"${GITHUB_OUTPUT}"
           echo "normalized=${value:-none}" >>"${GITHUB_OUTPUT}"
 
-      - name: Set up Go from input
-        if: contains(steps.toolchains.outputs.value, ',go,') && inputs.go-version != ''
-        uses: actions/setup-go@v7
-        with:
-          go-version: ${{ inputs.go-version }}
-          cache: true
-
-      - name: Set up Go from go.mod
-        if: contains(steps.toolchains.outputs.value, ',go,') && inputs.go-version == ''
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node from input
-        if: contains(steps.toolchains.outputs.value, ',node,') && inputs.node-version != ''
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ inputs.node-version }}
-          cache: ${{ inputs.node-package-manager == 'npm' && 'npm' || '' }}
-
-      - name: Set up Node from .node-version
-        if: contains(steps.toolchains.outputs.value, ',node,') && inputs.node-version == ''
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: ${{ inputs.node-package-manager == 'npm' && 'npm' || '' }}
-
-      - name: Enable Node package manager
-        if: contains(steps.toolchains.outputs.value, ',node,') && inputs.node-package-manager != 'npm'
-        shell: bash
-        env:
-          NODE_PACKAGE_MANAGER: ${{ inputs.node-package-manager }}
-        run: corepack enable "${NODE_PACKAGE_MANAGER}"
-
-      - name: Read Rust toolchain file
-        id: rust-toolchain-file
-        if: contains(steps.toolchains.outputs.value, ',rust,') && inputs.rust-toolchain == ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          channel="$(sed -nE 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' rust-toolchain.toml | head -n 1)"
-          if [[ -z "${channel}" ]]; then
-            echo "rust-toolchain.toml does not define toolchain.channel" >&2
-            exit 1
-          fi
-          echo "value=${channel}" >>"${GITHUB_OUTPUT}"
-
-      - name: Set up Rust
-        if: contains(steps.toolchains.outputs.value, ',rust,')
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: ${{ inputs.rust-toolchain != '' && inputs.rust-toolchain || steps.rust-toolchain-file.outputs.value }}
-          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
-
       - name: Log in to source Registry
         if: env.REGISTRY != '' && env.REGISTRY_USERNAME != '' && env.REGISTRY_PASSWORD != ''
         uses: docker/login-action@v4
@@ -396,16 +346,6 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ env.REGISTRY_USERNAME }}
           password: ${{ env.REGISTRY_PASSWORD }}
-
-      - name: Set up QEMU
-        if: contains(steps.toolchains.outputs.value, ',docker,') && inputs.enable-qemu
-        uses: docker/setup-qemu-action@v4
-        with:
-          platforms: amd64,arm64
-
-      - name: Set up Docker Buildx
-        if: contains(steps.toolchains.outputs.value, ',docker,')
-        uses: docker/setup-buildx-action@v4
 
       - name: Determine source date
         id: source-date
@@ -416,6 +356,7 @@ jobs:
         id: lazycat
         uses: ca-x/lazycat-github-action@v1
         env:
+          LAZYCAT_DEFER_BUILD: ${{ steps.toolchains.outputs.normalized != 'none' && 'true' || 'false' }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           GH_REPO_TOKEN: ${{ secrets.GH_REPO_TOKEN }}
           GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
@@ -436,6 +377,153 @@ jobs:
           changelog-template: ${{ inputs.changelog-template }}
           release-repository: ${{ steps.release-destination.outputs.repository }}
           dry-run: ${{ inputs.dry-run }}
+
+      - name: Classify Release work
+        id: release-state
+        uses: actions/github-script@v9
+        env:
+          RELEASE_REPOSITORY: ${{ steps.release-destination.outputs.repository }}
+          RELEASE_TAG: ${{ steps.lazycat.outputs.tag }}
+          LPK_PATH: ${{ steps.lazycat.outputs.lpk-path }}
+          PACKAGE_ID: ${{ steps.lazycat.outputs.package-id }}
+          VERSION: ${{ steps.lazycat.outputs.version }}
+          VERSIONED_RELEASE_ASSET: ${{ inputs.versioned-release-asset }}
+          UPDATE_STRATEGY: ${{ steps.lazycat.outputs.update-strategy }}
+          PLAN_DIGEST: ${{ steps.lazycat.outputs.plan-digest }}
+          TOOLCHAINS: ${{ steps.toolchains.outputs.value }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          OFFICIAL_REVIEW_PENDING: ${{ steps.lazycat.outputs.official-review-pending }}
+        with:
+          github-token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
+          retries: 3
+          script: |
+            const [owner, repo] = process.env.RELEASE_REPOSITORY.split('/');
+            const destination = {owner, repo};
+            if (process.env.OFFICIAL_REVIEW_PENDING === 'true' || process.env.DRY_RUN === 'true') {
+              core.setOutput('should-release', 'false');
+              return;
+            }
+            const planned = Boolean(process.env.PLAN_DIGEST);
+            const hasBuild = planned || Boolean(process.env.LPK_PATH);
+            const publish = process.env.UPDATE_STRATEGY === 'publish' && !['pull_request', 'pull_request_target'].includes(context.eventName);
+            const tag = context.ref.startsWith('refs/tags/') || context.eventName === 'release';
+            const defaultPush = context.eventName === 'push' && context.ref === `refs/heads/${context.payload.repository.default_branch}`;
+            let release = tag && hasBuild;
+            if (!tag && (publish || (hasBuild && defaultPush))) {
+              const packageId = process.env.PACKAGE_ID;
+              const version = process.env.VERSION;
+              if (publish && (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(packageId) || !/^[0-9][0-9A-Za-z.+-]*$/.test(version))) {
+                core.setFailed('Package ID or version is unsafe for Release recovery');
+                return;
+              }
+              const expectedAssetName = `${packageId}-v${version}.lpk`;
+              try {
+                const existing = await github.rest.repos.getReleaseByTag({...destination, tag: process.env.RELEASE_TAG});
+                release = publish && process.env.VERSIONED_RELEASE_ASSET === 'true' && !existing.data.assets.some(asset => asset.name === expectedAssetName);
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                release = true;
+              }
+            }
+            // A validation build and a missing Release asset share one build slot.
+            const build = planned || (release && !process.env.LPK_PATH);
+            core.setOutput('should-release', String(release));
+            core.setOutput('should-build', String(build));
+            if (build) core.setOutput('tools', process.env.TOOLCHAINS);
+
+      - name: Set up Go from input
+        if: contains(steps.release-state.outputs.tools, ',go,') && inputs.go-version != ''
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: true
+
+      - name: Set up Go from go.mod
+        if: contains(steps.release-state.outputs.tools, ',go,') && inputs.go-version == ''
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node from input
+        if: contains(steps.release-state.outputs.tools, ',node,') && inputs.node-version != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: ${{ inputs.node-package-manager == 'npm' && 'npm' || '' }}
+
+      - name: Set up Node from .node-version
+        if: contains(steps.release-state.outputs.tools, ',node,') && inputs.node-version == ''
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: ${{ inputs.node-package-manager == 'npm' && 'npm' || '' }}
+
+      - name: Enable Node package manager
+        if: contains(steps.release-state.outputs.tools, ',node,') && inputs.node-package-manager != 'npm'
+        shell: bash
+        env:
+          NODE_PACKAGE_MANAGER: ${{ inputs.node-package-manager }}
+        run: corepack enable "${NODE_PACKAGE_MANAGER}"
+
+      - name: Read Rust toolchain file
+        id: rust-toolchain-file
+        if: contains(steps.release-state.outputs.tools, ',rust,') && inputs.rust-toolchain == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          channel="$(sed -nE 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' rust-toolchain.toml | head -n 1)"
+          if [[ -z "${channel}" ]]; then
+            echo "rust-toolchain.toml does not define toolchain.channel" >&2
+            exit 1
+          fi
+          echo "value=${channel}" >>"${GITHUB_OUTPUT}"
+
+      - name: Set up Rust
+        if: contains(steps.release-state.outputs.tools, ',rust,')
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ inputs.rust-toolchain != '' && inputs.rust-toolchain || steps.rust-toolchain-file.outputs.value }}
+          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
+
+      - name: Set up QEMU
+        if: contains(steps.release-state.outputs.tools, ',docker,') && inputs.enable-qemu
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: amd64,arm64
+
+      - name: Set up Docker Buildx
+        if: contains(steps.release-state.outputs.tools, ',docker,')
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build planned LPK or recover missing Release artifact
+        id: recovery-build
+        if: steps.release-state.outputs.should-build == 'true'
+        uses: ca-x/lazycat-github-action@v1
+        env:
+          LAZYCAT_RESUME_DIGEST: ${{ steps.lazycat.outputs.plan-digest }}
+          LZC_API_HOST: ${{ secrets.LZC_API_HOST }}
+          LZC_API_TOKEN: ${{ secrets.LZC_API_TOKEN }}
+          LAZYCAT_TOKEN: ${{ secrets.LAZYCAT_TOKEN }}
+          LAZYCAT_WORKFLOW_TOOLCHAINS: ${{ steps.toolchains.outputs.normalized }}
+          LAZYCAT_WORKFLOW_GO_VERSION: ${{ inputs.go-version }}
+          LAZYCAT_WORKFLOW_NODE_VERSION: ${{ inputs.node-version }}
+          LAZYCAT_WORKFLOW_RUST_TOOLCHAIN: ${{ inputs.rust-toolchain }}
+          SOURCE_DATE_EPOCH: ${{ steps.source-date.outputs.epoch }}
+        with:
+          operation: build
+          config: ${{ inputs.config }}
+          version: ${{ steps.lazycat.outputs.version }}
+          changelog: ${{ steps.lazycat.outputs.changelog }}
+          dry-run: false
+
+      - name: Upload deferred or recovered validation Artifact
+        if: steps.recovery-build.outputs.lpk-path != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: lpk-${{ steps.lazycat.outputs.version }}
+          path: ${{ steps.recovery-build.outputs.lpk-path }}
+          if-no-files-found: error
 
       - name: Upload validation Artifact
         if: steps.lazycat.outputs.lpk-path != ''
@@ -489,7 +577,7 @@ jobs:
             - Version: `${{ steps.lazycat.outputs.version }}`
             - Channel: `${{ steps.lazycat.outputs.channel }}`
             - Target platform: `${{ steps.lazycat.outputs.target-platform }}`
-            - SHA256: `${{ steps.lazycat.outputs.sha256 }}`
+            - SHA256: `${{ steps.lazycat.outputs.sha256 || steps.recovery-build.outputs.sha256 }}`
           labels: dependencies,automated
 
       - name: Commit direct-publish update
@@ -548,106 +636,6 @@ jobs:
           fi
           echo "Direct-publish push failed and the remote tree differs from this candidate; refusing to publish a stale artifact." >&2
           exit 1
-
-      - name: Classify Release work
-        id: release-state
-        uses: actions/github-script@v9
-        env:
-          RELEASE_REPOSITORY: ${{ steps.release-destination.outputs.repository }}
-          RELEASE_TAG: ${{ steps.lazycat.outputs.tag }}
-          LPK_PATH: ${{ steps.lazycat.outputs.lpk-path }}
-          PACKAGE_ID: ${{ steps.lazycat.outputs.package-id }}
-          VERSION: ${{ steps.lazycat.outputs.version }}
-          VERSIONED_RELEASE_ASSET: ${{ inputs.versioned-release-asset }}
-          UPDATE_STRATEGY: ${{ steps.lazycat.outputs.update-strategy }}
-          CHANGED: ${{ steps.lazycat.outputs.changed }}
-          DRY_RUN: ${{ inputs.dry-run }}
-          OFFICIAL_REVIEW_PENDING: ${{ steps.lazycat.outputs.official-review-pending }}
-        with:
-          github-token: ${{ secrets.GH_RELEASE_TOKEN || github.token }}
-          retries: 3
-          script: |
-            const [owner, repo] = process.env.RELEASE_REPOSITORY.split('/');
-            const destination = {owner, repo};
-            if (process.env.OFFICIAL_REVIEW_PENDING === 'true') {
-              core.setOutput('should-release', 'false');
-              return;
-            }
-            if (context.ref.startsWith('refs/tags/') || context.eventName === 'release') {
-              core.setOutput('should-release', process.env.LPK_PATH ? 'true' : 'false');
-              return;
-            }
-            if (process.env.UPDATE_STRATEGY === 'publish' && process.env.DRY_RUN !== 'true' && context.eventName !== 'pull_request') {
-              const packageId = process.env.PACKAGE_ID;
-              const version = process.env.VERSION;
-              if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(packageId) || !/^[0-9][0-9A-Za-z.+-]*$/.test(version)) {
-                core.setFailed('Package ID or version is unsafe for Release recovery');
-                return;
-              }
-              const expectedAssetName = `${packageId}-v${version}.lpk`;
-              try {
-                const release = await github.rest.repos.getReleaseByTag({...destination, tag: process.env.RELEASE_TAG});
-                if (process.env.VERSIONED_RELEASE_ASSET === 'true' && !release.data.assets.some(asset => asset.name === expectedAssetName)) {
-                  core.setOutput('should-release', 'true');
-                  return;
-                }
-                core.setOutput('should-release', 'false');
-                return;
-              } catch (error) {
-                if (error.status === 404) {
-                  core.setOutput('should-release', 'true');
-                  return;
-                }
-                throw error;
-              }
-            }
-            if (!process.env.LPK_PATH) {
-              core.setOutput('should-release', 'false');
-              return;
-            }
-            const defaultRef = `refs/heads/${context.payload.repository.default_branch}`;
-            if (context.eventName !== 'push' || context.ref !== defaultRef) {
-              core.setOutput('should-release', 'false');
-              return;
-            }
-            try {
-              await github.rest.repos.getReleaseByTag({...destination, tag: process.env.RELEASE_TAG});
-              core.setOutput('should-release', 'false');
-            } catch (error) {
-              if (error.status === 404) {
-                core.setOutput('should-release', 'true');
-                return;
-              }
-              throw error;
-            }
-
-      - name: Build missing Release artifact
-        id: recovery-build
-        if: steps.release-state.outputs.should-release == 'true' && steps.lazycat.outputs.lpk-path == '' && !inputs.dry-run
-        uses: ca-x/lazycat-github-action@v1
-        env:
-          LZC_API_HOST: ${{ secrets.LZC_API_HOST }}
-          LZC_API_TOKEN: ${{ secrets.LZC_API_TOKEN }}
-          LAZYCAT_TOKEN: ${{ secrets.LAZYCAT_TOKEN }}
-          LAZYCAT_WORKFLOW_TOOLCHAINS: ${{ steps.toolchains.outputs.normalized }}
-          LAZYCAT_WORKFLOW_GO_VERSION: ${{ inputs.go-version }}
-          LAZYCAT_WORKFLOW_NODE_VERSION: ${{ inputs.node-version }}
-          LAZYCAT_WORKFLOW_RUST_TOOLCHAIN: ${{ inputs.rust-toolchain }}
-          SOURCE_DATE_EPOCH: ${{ steps.source-date.outputs.epoch }}
-        with:
-          operation: build
-          config: ${{ inputs.config }}
-          version: ${{ steps.lazycat.outputs.version }}
-          changelog: ${{ steps.lazycat.outputs.changelog }}
-          dry-run: false
-
-      - name: Upload recovered validation Artifact
-        if: steps.recovery-build.outputs.lpk-path != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: lpk-${{ steps.lazycat.outputs.version }}
-          path: ${{ steps.recovery-build.outputs.lpk-path }}
-          if-no-files-found: error
 
       - name: Select Release build artifact
         id: release-build

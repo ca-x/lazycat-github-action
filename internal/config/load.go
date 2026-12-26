@@ -16,12 +16,29 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+const DefaultPath = ".github/lazycat-action.yml"
+const AutoPath = ":source"
+const SourceTemplate = `version: 1
+update:
+  strategy: pull
+  version_source:
+    type: git
+  sync_license: false
+  sync_homepage: false
+release:
+  cleanup:
+    enabled: false
+`
+
 const maxConfigBytes = 1 << 20
 
 var imageIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 var cnbImagePattern = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*$`)
 
 func Load(filename string) (Config, error) {
+	if filename == AutoPath {
+		return decode(filename, []byte(SourceTemplate))
+	}
 	file, err := os.Open(filename)
 	if err != nil {
 		return Config{}, fmt.Errorf("load Action config %q: %w", filename, err)
@@ -35,6 +52,10 @@ func Load(filename string) (Config, error) {
 		return Config{}, fmt.Errorf("load Action config %q: file exceeds %d bytes", filename, maxConfigBytes)
 	}
 
+	return decode(filename, data)
+}
+
+func decode(filename string, data []byte) (Config, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	var value Config

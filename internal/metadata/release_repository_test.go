@@ -266,3 +266,56 @@ done
 		}
 	}
 }
+
+func TestToolchainsFollowActualBuildWork(t *testing.T) {
+	for _, tc := range []struct {
+		name, event, strategy          string
+		dry, paused, planned, existing bool
+		build, release                 bool
+		calls                          int
+	}{
+		{name: "dry run", strategy: "publish", dry: true, planned: true},
+		{name: "pending review", strategy: "publish", paused: true},
+		{name: "no update", strategy: "pull"},
+		{name: "reuse release", strategy: "publish", existing: true, calls: 1},
+		{name: "recover asset", strategy: "publish", calls: 1, build: true, release: true},
+		{name: "changed images", strategy: "pull", planned: true, build: true},
+		{name: "validate PR", event: "pull_request", strategy: "publish", planned: true, build: true},
+		{name: "release event", event: "release", strategy: "pull", planned: true, build: true, release: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.event == "" {
+				tc.event = "workflow_dispatch"
+			}
+			state := map[string]any{"event": tc.event}
+			if tc.existing {
+				state["assets"] = []map[string]string{{"name": "cloud.example.app-v1.2.3.lpk"}}
+			}
+			env := map[string]string{
+				"TOOLCHAINS":         ",go,node,rust,docker,",
+				"RELEASE_REPOSITORY": "distribution/app-releases", "RELEASE_TAG": "v1.2.3",
+				"UPDATE_STRATEGY": tc.strategy, "VERSIONED_RELEASE_ASSET": "true",
+				"VERSION": "1.2.3", "PACKAGE_ID": "cloud.example.app",
+				"DRY_RUN": "false", "OFFICIAL_REVIEW_PENDING": "false",
+				"PLAN_DIGEST": "", "LPK_PATH": "",
+			}
+			if tc.dry {
+				env["DRY_RUN"] = "true"
+			}
+			if tc.paused {
+				env["OFFICIAL_REVIEW_PENDING"] = "true"
+			}
+			if tc.planned {
+				env["PLAN_DIGEST"] = strings.Repeat("a", 64)
+			}
+			got := runReleaseScript(t, "Classify Release work", env, state)
+			tools := ""
+			if tc.build {
+				tools = env["TOOLCHAINS"]
+			}
+			if len(got.Failures) > 0 || len(got.Calls) != tc.calls || got.Outputs["tools"] != tools || (got.Outputs["should-build"] == "true") != tc.build || (got.Outputs["should-release"] == "true") != tc.release {
+				t.Fatalf("unexpected classification: %+v", got)
+			}
+		})
+	}
+}

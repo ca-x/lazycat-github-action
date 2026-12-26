@@ -18,7 +18,7 @@ func TestRunVersion(t *testing.T) {
 
 func TestRunRejectsArguments(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"build"}, func(string) string { return "" }, &stdout, &stderr); code != 2 {
+	if code := run([]string{"unsupported"}, func(string) string { return "" }, &stdout, &stderr); code != 2 {
 		t.Fatalf("code=%d", code)
 	}
 }
