@@ -77,7 +77,11 @@ func (t *cnbUploadTransport) RoundTrip(req *http.Request) (*http.Response, error
 		req.ContentLength <= cnbMinChunk || req.Header.Get("Content-Range") != "" {
 		return t.base.RoundTrip(req)
 	}
-	defer req.Body.Close()
+	source := &cnbSource{ctx: req.Context(), body: req.Body, reopen: req.GetBody, size: req.ContentLength}
+	defer source.close()
+	if err := source.prepare(); err != nil {
+		return nil, err
+	}
 	w := cnbWindow{size: cnbChunkSize}
 	location := req.URL
 	var pending []byte
@@ -89,7 +93,7 @@ func (t *cnbUploadTransport) RoundTrip(req *http.Request) (*http.Response, error
 		}
 		w.size = min(w.size, t.ceiling.Load())
 		if len(pending) == 0 {
-			data, err := readCNBChunk(req.Body, w.size, req.ContentLength-offset)
+			data, err := readCNBChunk(source, w.size, req.ContentLength-offset)
 			if err != nil {
 				return nil, err
 			}

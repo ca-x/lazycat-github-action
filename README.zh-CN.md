@@ -16,7 +16,7 @@ Action 使用 [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc-t
 
 ### 先在本地预览
 
-从 [v1.5.1 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.1) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
+从 [v1.5.2 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.2) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
 
 ```bash
 # 在本仓库根目录执行
@@ -578,6 +578,8 @@ images:
 Runner 通过 Registry API 按 digest 复制目标架构镜像，核对推送后的摘要，再将 `路径:标签@sha256:…` 写入 Manifest。无需 Docker daemon。dry-run 或引用未变化时跳过推送。请确保运行环境能拉取该镜像。官方商店仍要求 `lazycat`。
 
 Runner 直接复用已存在的层。向 CNB 主机上传大层时，分块从 8 MiB 起步，在 1–16 MiB 之间自适应调整。连续快速确认时增大分块，响应慢或遇到 HTTP 413 时缩小分块。如果回执丢失，先查询服务端已接收的位置再决定是否重传。新一轮运行可复用已完成的层，不会接续上次未完成的上传。无需修改工作流。
+
+为避免上传慢导致源端长时间停读，Runner 在临时空间可用时，先将 64 MiB 到 1 GiB 的压缩层下载到私有临时文件并校验，再上传。每个并行层最多需要 1 GiB 临时空间，其余大小的层直接流式传输。自适应传输遇到源端中断时，可按同一 digest 重开一次源流，无需向 CNB 重传已确认的字节。
 
 遇到 `IMAGE_COPY_FAILED` 时，查看 Actions 日志中的失败阶段和 HTTP 状态码（如有）。若 `CNB_REPO_SLUG_LOWERCASE` 为空，请确认仓库路径设在 **Variables** 中，或通过 `cnb-repo-slug` 直接传入。`CNB_TOKEN` 仍应放在 Secrets 中。
 
