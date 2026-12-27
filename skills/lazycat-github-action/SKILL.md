@@ -146,7 +146,7 @@ For `delivery.mode: cnb`, keep the upstream `source` explicit. Confirm the desti
 
 Set `require_digest_match: true` for mirrors when the accelerator must contain exactly the source image for `project.target_arch`.
 
-Mirror verification is read-only and must not be described as image copying; diagnose `MIRROR_VERIFICATION_FAILED` separately from LazyCat delivery's `IMAGE_COPY_FAILED`.
+Mirror verification is read-only and must not be described as image copying; diagnose `MIRROR_VERIFICATION_FAILED` separately from `IMAGE_COPY_FAILED` for LazyCat or CNB delivery.
 
 For new mirror configurations, keep `source` explicit and omit `image_template` when the built-in defaults are intended: Docker Hub maps to `docker.1ms.run` and GHCR maps to `ghcr.1ms.run`. Preserve an existing hand-written `image_template`; it remains effective when no runtime override is configured. Do not bulk-rewrite historical `.github/lazycat-action.yml` files merely to adopt the defaults.
 

@@ -16,7 +16,7 @@ Action 使用 [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc-t
 
 ### 先在本地预览
 
-从 [v1.5.0 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.0) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
+从 [v1.5.1 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.1) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
 
 ```bash
 # 在本仓库根目录执行
@@ -577,6 +577,10 @@ images:
 
 Runner 通过 Registry API 按 digest 复制目标架构镜像，核对推送后的摘要，再将 `路径:标签@sha256:…` 写入 Manifest。无需 Docker daemon。dry-run 或引用未变化时跳过推送。请确保运行环境能拉取该镜像。官方商店仍要求 `lazycat`。
 
+Runner 直接复用已存在的层。向 CNB 主机上传大层时，分块从 8 MiB 起步，在 1–16 MiB 之间自适应调整。连续快速确认时增大分块，响应慢或遇到 HTTP 413 时缩小分块。如果回执丢失，先查询服务端已接收的位置再决定是否重传。新一轮运行可复用已完成的层，不会接续上次未完成的上传。无需修改工作流。
+
+遇到 `IMAGE_COPY_FAILED` 时，查看 Actions 日志中的失败阶段和 HTTP 状态码（如有）。若 `CNB_REPO_SLUG_LOWERCASE` 为空，请确认仓库路径设在 **Variables** 中，或通过 `cnb-repo-slug` 直接传入。`CNB_TOKEN` 仍应放在 Secrets 中。
+
 ### 可配置的 Registry 镜像源
 
 ```yaml
@@ -587,7 +591,7 @@ delivery:
 
 省略 `image_template` 时，Docker Hub 默认使用 `docker.1ms.run`，GHCR 默认使用 `ghcr.1ms.run`。历史配置可以继续保留手写的 `image_template`；没有环境变量覆盖时不会改变。模板支持 `{tag}`、`{digest}` 和 `{source}`。启用 `require_digest_match` 后，Action 会检查 mirror 中与项目目标平台对应的镜像，只有 digest 与源镜像一致才会修改 Manifest。
 
-mirror 校验不会复制镜像：其失败使用 `MIRROR_VERIFICATION_FAILED`，`IMAGE_COPY_FAILED` 仅用于懒猫 Registry 镜像交付。
+mirror 校验不会复制镜像：校验失败使用 `MIRROR_VERIFICATION_FAILED`，复制到懒猫 Registry 或 CNB Registry 失败使用 `IMAGE_COPY_FAILED`。
 
 Reusable workflow 会自动读取名为 `LAZYCAT_DOCKER_MIRROR`、`LAZYCAT_GHCR_MIRROR` 和 `LAZYCAT_REGISTRY_MIRRORS` 的 GitHub Repository/Organization Variables。未定义的 Variable 会解析为空字符串并安全 fallback。调用方也可以通过可选 workflow input 对单次调用进行覆盖：
 

@@ -16,7 +16,7 @@ The Action uses [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc
 
 ### Preview locally before running CI
 
-Download and extract the Linux archive for your architecture from [v1.5.0](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.0) and set `cli` to the absolute path of the executable. Alternatively, build from source with Go 1.25+:
+Download and extract the Linux archive for your architecture from [v1.5.1](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.1) and set `cli` to the absolute path of the executable. Alternatively, build from source with Go 1.25+:
 
 ```bash
 # In this repository
@@ -577,6 +577,10 @@ Following [CNB artifact path rules](https://docs.cnb.cool/en/artifact/docker.htm
 
 The runner copies the selected platform image by digest through the Registry API, verifies the pushed tag and writes `path:tag@sha256:…` to the Manifest. No Docker daemon is needed. Dry runs and unchanged references skip the push. Ensure runtime clients can pull the image. The official store requires `lazycat`.
 
+The runner reuses existing blobs. For large layers on the CNB host it starts at 8 MiB per request, grows on fast acknowledgements and shrinks on slow responses or HTTP 413 (1–16 MiB window). If a response is lost, it queries the upload position before resending data. A new run can reuse completed blobs, not a previous run’s partial upload. No workflow changes are required.
+
+For `IMAGE_COPY_FAILED`, check the failing stage and HTTP status (when available) in the Actions log. An empty `CNB_REPO_SLUG_LOWERCASE` usually means the path was not set as a **Variable**. You can also pass the path directly via `cnb-repo-slug`. Keep `CNB_TOKEN` in Secrets.
+
 ### Configurable Registry mirror
 
 ```yaml
@@ -587,7 +591,7 @@ delivery:
 
 When `image_template` is omitted, Docker Hub uses `docker.1ms.run` and GHCR uses `ghcr.1ms.run`. Existing configurations may keep a hand-written `image_template`; without an environment override it remains unchanged. Templates support `{tag}`, `{digest}`, and `{source}`. With `require_digest_match: true`, the Action inspects the mirror image for the configured target platform and requires its digest to match the source digest before editing the Manifest.
 
-Mirror verification never copies an image: failures use `MIRROR_VERIFICATION_FAILED`, while `IMAGE_COPY_FAILED` is reserved for LazyCat Registry delivery.
+Mirror verification never copies an image: failures use `MIRROR_VERIFICATION_FAILED`, while LazyCat and CNB Registry copy failures use `IMAGE_COPY_FAILED`.
 
 The reusable workflow automatically reads GitHub Repository/Organization Variables named `LAZYCAT_DOCKER_MIRROR`, `LAZYCAT_GHCR_MIRROR`, and `LAZYCAT_REGISTRY_MIRRORS`. Undefined Variables resolve to an empty string and safely fall back. Optional workflow inputs can override those Variables for one caller:
 

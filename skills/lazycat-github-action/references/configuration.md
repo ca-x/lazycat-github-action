@@ -388,3 +388,7 @@ Set GitHub Variable `CNB_REPO_SLUG_LOWERCASE` to an existing CNB repository such
 Following [CNB artifact path rules](https://docs.cnb.cool/en/artifact/docker.html#push-in-cloud-native-build), these images use independent paths `docker.cnb.cool/team/app/web` and `docker.cnb.cool/team/app/api` and can share tags. Omit `cnb_image` on one image to use `docker.cnb.cool/team/app` directly. Each name must be unique within the configuration.
 
 The runner copies the selected platform image by digest through the Registry API, verifies the pushed tag and writes `path:tag@sha256:…` to the Manifest. No Docker daemon is needed. Dry runs and unchanged references skip the push. Ensure runtime clients can pull the image. The official store requires `lazycat`.
+
+The runner reuses existing blobs. For large layers on the CNB host it starts at 8 MiB per request, grows on fast acknowledgements and shrinks on slow responses or HTTP 413 (1–16 MiB window). If a response is lost, it queries the upload position before resending data. A new run can reuse completed blobs, not a previous run’s partial upload. No workflow changes are required.
+
+For `IMAGE_COPY_FAILED`, check the failing stage and HTTP status (when available) in the Actions log. An empty `CNB_REPO_SLUG_LOWERCASE` usually means the path was not set as a **Variable**. You can also pass the path directly via `cnb-repo-slug`. Keep `CNB_TOKEN` in Secrets.
