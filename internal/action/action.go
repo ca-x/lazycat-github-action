@@ -229,7 +229,7 @@ func DefaultDependenciesWithEnv(host platform.Host, getenv func(string) string) 
 	builder := actionbuild.Builder{Logger: logger}
 	registryClient := registry.New()
 	resolver := platformauth.Resolver{}
-	storeClient := &platformImageCopier{resolver: resolver}
+	storeClient := &platformImageCopier{resolver: resolver, logger: logger}
 	deliveryResolver := delivery.Resolver{CNB: delivery.CNB{
 		Registry: getenv("CNB_DOCKER_REGISTRY"), Slug: getenv("CNB_REPO_SLUG_LOWERCASE"), Token: getenv("CNB_TOKEN"),
 	}, Copier: storeClient, Inspector: registryClient, Mirrors: mirrors}
@@ -275,6 +275,7 @@ func DefaultDependenciesWithEnv(host platform.Host, getenv func(string) string) 
 }
 
 type platformImageCopier struct {
+	logger   *slog.Logger
 	resolver platformauth.Resolver
 	mu       sync.Mutex
 	client   *appstore.Client
@@ -298,7 +299,7 @@ func (copier *platformImageCopier) clientFor(ctx context.Context) (*appstore.Cli
 	if err != nil {
 		return nil, err
 	}
-	copier.client, err = platformStoreClient(resolved, appstore.Options{})
+	copier.client, err = platformStoreClient(resolved, appstore.Options{HTTPClient: imageCopyHTTPClient(copier.logger)})
 	if err != nil {
 		return nil, err
 	}

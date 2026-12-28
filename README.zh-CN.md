@@ -16,7 +16,7 @@ Action 使用 [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc-t
 
 ### 先在本地预览
 
-从 [v1.5.2 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.2) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
+从 [v1.5.3 正式版](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.3) 下载并解压对应架构的 Linux 包，将 `cli` 设为可执行文件的绝对路径。也可以用 Go 1.25+ 从源码构建：
 
 ```bash
 # 在本仓库根目录执行
