@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cloudflare/backoff"
 )
 
 const copyAttemptTimeout = 5 * time.Minute
@@ -38,6 +40,7 @@ func (t imageCopyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		}
 		t.logger = t.logger.With("phase", phase)
 	}
+	retryDelay := backoff.NewWithoutJitter(4*time.Second, 2*time.Second)
 	for attempt := 1; ; attempt++ {
 		attemptCtx, cancel := context.WithTimeout(ctx, copyAttemptTimeout)
 		resp, err := t.base.RoundTrip(req.Clone(attemptCtx))
@@ -58,7 +61,7 @@ func (t imageCopyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			}
 			return resp, err
 		}
-		respDelay := 2 * time.Second << (attempt - 1)
+		respDelay := retryDelay.Duration()
 		if resp != nil {
 			resp.Body.Close()
 		}

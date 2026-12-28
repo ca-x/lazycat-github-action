@@ -16,7 +16,7 @@ The Action uses [`github.com/lib-x/lzc-toolkit-go`](https://github.com/lib-x/lzc
 
 ### Preview locally before running CI
 
-Download and extract the Linux archive for your architecture from [v1.5.4](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.4) and set `cli` to the absolute path of the executable. Alternatively, build from source with Go 1.25+:
+Download and extract the Linux archive for your architecture from [v1.5.5](https://github.com/ca-x/lazycat-github-action/releases/tag/v1.5.5) and set `cli` to the absolute path of the executable. Alternatively, build from source with Go 1.25+:
 
 ```bash
 # In this repository
