@@ -1,17 +1,21 @@
 package action
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
+const copyAttemptTimeout = 5 * time.Minute
+
 // Retry individual SDK requests so a failed progress poll never restarts a copy.
 func imageCopyHTTPClient(logger *slog.Logger) *http.Client {
-	return &http.Client{Timeout: 5 * time.Minute, Transport: imageCopyTransport{http.DefaultTransport, logger}}
+	return &http.Client{Timeout: 3*copyAttemptTimeout + time.Minute, Transport: imageCopyTransport{http.DefaultTransport, logger}}
 }
 
 type imageCopyTransport struct {
@@ -24,8 +28,25 @@ func (t imageCopyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return t.base.RoundTrip(req)
 	}
 	ctx := req.Context()
+	if t.logger != nil {
+		phase := "inventory"
+		switch {
+		case strings.HasSuffix(req.URL.Path, "/copy"):
+			phase = "start"
+		case strings.HasSuffix(req.URL.Path, "/progress"):
+			phase = "progress"
+		}
+		t.logger = t.logger.With("phase", phase)
+	}
 	for attempt := 1; ; attempt++ {
-		resp, err := t.base.RoundTrip(req.Clone(ctx))
+		attemptCtx, cancel := context.WithTimeout(ctx, copyAttemptTimeout)
+		resp, err := t.base.RoundTrip(req.Clone(attemptCtx))
+		if resp == nil {
+			cancel()
+		} else {
+			// The transport still needs the attempt context while the SDK reads the body.
+			resp.Body = &copyResponseBody{resp.Body, cancel}
+		}
 		status := 0
 		if resp != nil {
 			status = resp.StatusCode
@@ -69,4 +90,14 @@ func copyRetryReason(status int, err error) string {
 		return http.StatusText(status)
 	}
 	return ""
+}
+
+type copyResponseBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *copyResponseBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }

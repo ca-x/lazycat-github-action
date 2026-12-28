@@ -20,9 +20,6 @@ func (f copyRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestCopyProgressBackoff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := imageCopyHTTPClient(nil)
-		if c.Timeout != 5*time.Minute {
-			t.Fatal(c.Timeout)
-		}
 		starts, polls := 0, 0
 		start := time.Now()
 		c.Transport = imageCopyTransport{base: copyRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -76,4 +73,30 @@ func TestCopyRetryStops(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCopyRetriesAfterFullAttemptTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := imageCopyHTTPClient(nil)
+		calls := 0
+		start := time.Now()
+		c.Transport = imageCopyTransport{base: copyRoundTrip(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if calls < 3 {
+				<-r.Context().Done()
+				return nil, r.Context().Err()
+			}
+			time.Sleep(299 * time.Second)
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, r.Context().Err()
+		})}
+		req, _ := http.NewRequestWithContext(t.Context(), "GET", "https://example.org/copy", nil)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if calls != 3 || time.Since(start) != 905*time.Second {
+			t.Fatalf("calls=%d elapsed=%v", calls, time.Since(start))
+		}
+	})
 }
